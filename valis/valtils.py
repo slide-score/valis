@@ -4,8 +4,6 @@ import kornia
 import re
 import os
 import multiprocessing
-from colorama import init as color_init
-from colorama import Fore, Style
 import functools
 import pyvips
 import warnings
@@ -16,8 +14,6 @@ import subprocess
 import threading
 import colour
 
-
-color_init()
 
 # `colour` keeps its domain-range scale in a global that `colour.convert` changes
 # while it runs, so concurrent calls from several threads can return wrong values.
@@ -43,10 +39,10 @@ def RGB_to_IHLS(rgb):
         return colour.models.RGB_to_IHLS(rgb)
 
 
-def print_warning(msg, warning_type=UserWarning, rgb=Fore.YELLOW, traceback_msg=None):
-    """Print warning message with color
+def print_warning(msg, warning_type=UserWarning, rgb=None, traceback_msg=None):
+    """Print warning message. `rgb` is ignored and only kept for backwards compatibility
     """
-    warning_msg = f"{rgb}{msg}{Style.RESET_ALL}"
+    warning_msg = f"{msg}"
     if warning_type is None:
         print(warning_msg)
     else:
@@ -54,8 +50,7 @@ def print_warning(msg, warning_type=UserWarning, rgb=Fore.YELLOW, traceback_msg=
         warnings.warn(warning_msg, warning_type)
 
     if traceback_msg is not None:
-        traceback_msg_rgb = f"{rgb}{traceback_msg}{Style.RESET_ALL}"
-        print(traceback_msg_rgb)
+        print(traceback_msg)
 
 def deprecated_args(**aliases):
     def deco(f):

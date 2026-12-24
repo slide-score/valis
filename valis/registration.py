@@ -26,11 +26,9 @@ import shapely
 from copy import deepcopy
 from pprint import pformat
 import json
-from colorama import Fore
 from itertools import chain
 import cv2
 import matplotlib.pyplot as plt
-from colorama import Fore
 import jpype
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -2160,7 +2158,7 @@ class Valis(object):
             else:
                 msg = (f"Cannot upack `img_list`, which is type {type(img_list).__name__}. "
                        "Please provide an iterable object (list, tuple, array, etc...) that has the location of the images")
-                valtils.print_warning(msg, rgb=Fore.RED)
+                valtils.print_warning(msg)
         else:
             self.get_imgs_in_dir()
 
@@ -2182,7 +2180,7 @@ class Valis(object):
                            f"because `imgs_ordered`={imgs_ordered}. "
                            f"Please add {print_f} to `img_list` at the desired location, "
                            f"or set `imgs_ordered`=False if order of image alignment is not already known")
-                    valtils.print_warning(msg, rgb=Fore.RED)
+                    valtils.print_warning(msg)
                     return None
 
 
@@ -2445,10 +2443,10 @@ class Valis(object):
 
                     elif len(matching_f) > 1:
                         msg = f"found {len(matching_f)} matches for {dir_name}: {', '.join(matching_f)}"
-                        valtils.print_warning(msg, rgb=Fore.RED)
+                        valtils.print_warning(msg)
                     elif len(matching_f) == 0:
                         msg = f"Can't find slide file associated with {dir_name}"
-                        valtils.print_warning(msg, rgb=Fore.RED)
+                        valtils.print_warning(msg)
 
         # Final check to make sure that all images are readable
         self.original_img_list = [f for f in self.original_img_list if slide_tools.get_slide_extension(f) in slide_io.ALL_READABLE_FORMATS and len(slide_tools.get_slide_extension(f)) > 0]
@@ -2534,7 +2532,7 @@ class Valis(object):
                    f"the dictionary. Either key (filenmae) or value (assigned name) will work:\n"
                    f"{pformat(possible_names_dict)}")
 
-            valtils.print_warning(msg, rgb=Fore.RED)
+            valtils.print_warning(msg)
             slide_obj = None
 
         return slide_obj
@@ -2578,7 +2576,7 @@ class Valis(object):
                 z = len(str(len(dup_paths)))
 
                 msg = f"Detected {len(dup_paths)} images that would be named {dup_name}"
-                valtils.print_warning(msg, rgb=Fore.RED)
+                valtils.print_warning(msg)
 
                 for j, p in enumerate(dup_paths):
                     new_name = f"{names_dict[p]}_{str(j).zfill(z)}"
@@ -2624,7 +2622,7 @@ class Valis(object):
                     except Exception as e:
                         traceback_msg = traceback.format_exc()
                         msg = f"Attempting to get reader for {slide_f} created the following error:\n{e}"
-                        valtils.print_warning(msg, rgb=Fore.RED, traceback_msg=traceback_msg)
+                        valtils.print_warning(msg, traceback_msg=traceback_msg)
                 else:
                     slide_reader_cls = default_reader
 
@@ -2664,7 +2662,7 @@ class Valis(object):
             except Exception as e:
                 traceback_msg = traceback.format_exc()
                 msg = f"Attempting to read {slide_f} created the following error:\n{e}"
-                valtils.print_warning(msg, rgb=Fore.RED, traceback_msg=traceback_msg)
+                valtils.print_warning(msg, traceback_msg=traceback_msg)
 
             named_reader_dict[slide_name] = slide_reader
 
@@ -3600,7 +3598,7 @@ class Valis(object):
 
         if rigid_registrar is False:
             msg = "Rigid registration failed"
-            valtils.print_warning(msg, rgb=Fore.RED)
+            valtils.print_warning(msg)
 
             return False
 
@@ -5023,7 +5021,7 @@ class Valis(object):
 
         except Exception as e:
             traceback_msg = traceback.format_exc()
-            valtils.print_warning(e, rgb=Fore.RED, traceback_msg=traceback_msg)
+            valtils.print_warning(e, traceback_msg=traceback_msg)
             if slide_io.ome is not None:
                 # Only kill JVM if it has been initialized
                 kill_jvm()

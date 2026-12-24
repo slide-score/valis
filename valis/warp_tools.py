@@ -17,7 +17,6 @@ import warnings
 import pyvips
 from scipy.interpolate import SmoothBivariateSpline, RectBivariateSpline
 import SimpleITK as sitk
-from colorama import Fore
 import os
 import re
 
@@ -3351,7 +3350,7 @@ def get_overlapping_poly(mesh_poly_coords):
 #     # Because TriMesh is warping points, the inverse of dxdy is used.
 #     # Any image create from these points can be warped to their original position using dxdy
 
-#     valtils.print_warning("Looking for folds", None, rgb=Fore.YELLOW)
+#     valtils.print_warning("Looking for folds", None)
 #     tri_mesh = TriangleMesh(dxdy, n_grid_pts)
 #     padded_shape = tri_mesh.padded_shape
 
@@ -3375,7 +3374,7 @@ def get_overlapping_poly(mesh_poly_coords):
 #         return dxdy
 
 #     if method == 'regularize':
-#         valtils.print_warning("Removing folds using regularizaation", None, rgb=Fore.YELLOW)
+#         valtils.print_warning("Removing folds using regularizaation", None)
 #         # Untanlge folded regions using regularization
 #         qut = QuadUntangler(dxdy, n_grid_pts=n_grid_pts, fold_penalty=fold_penalty)
 #         mesh = qut.mesh

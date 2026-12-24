@@ -40,7 +40,6 @@ except ImportError:
     SLIDESCORE_AVAILABLE = False
     slidescore = None
 
-from colorama import Fore
 from . import valtils
 from . import slide_tools
 from . import warp_tools
@@ -180,7 +179,7 @@ Keeping the code just in case need to use javabridge again.
 #         javabridge.call(rootLogger, "setLevel", "(Lch/qos/logback/classic/Level;)V", logLevel)
 #
 #         msg = "JVM has been initialize. Be sure to call valis.kill_jvm() or slide_io.kill_jvm() at the end of your script"
-#         valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+#         valtils.print_warning(msg, warning_type=None)
 #
 #         # Fill in global variables that can only be created after initializing the JVM
 #
@@ -202,7 +201,7 @@ Keeping the code just in case need to use javabridge again.
 #     """
 #     javabridge.kill_vm()
 #     msg = "JVM has been killed. If this was due to an error, then a new Python session will need to be started"
-#     valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+#     valtils.print_warning(msg, warning_type=None)
 #
 #
 # def get_bf_readable_formats_javabridge():
@@ -291,7 +290,7 @@ def init_jvm(jar=None, mem_gb=10):
         msg = (f"JVM has been initialized. "
                f"Be sure to call registration.kill_jvm() "
                f"or slide_io.kill_jvm() at the end of your script.")
-        valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+        valtils.print_warning(msg, warning_type=None)
 
 
 def kill_jvm():
@@ -300,7 +299,7 @@ def kill_jvm():
     try:
         scyjava.shutdown_jvm()
         msg = "JVM has been killed. If this was due to an error, then a new Python session will need to be started"
-        valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+        valtils.print_warning(msg, warning_type=None)
 
     except NameError:
         pass
@@ -1223,7 +1222,7 @@ class BioFormatsSlideReader(SlideReader):
                        f"Selecting series with largest image, "
                        f"which is series {series}")
 
-                valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+                valtils.print_warning(msg, warning_type=None)
 
         self._series = series
         self.series = series
@@ -1256,7 +1255,7 @@ class BioFormatsSlideReader(SlideReader):
                 tile = self.slide2image(level, series, xywh=tuple(xywh), z=z, t=t)
             except Exception as e:
                 traceback_msg = traceback.format_exc()
-                valtils.print_warning(e, traceback_msg=traceback_msg, rgb=Fore.RED)
+                valtils.print_warning(e, traceback_msg=traceback_msg)
                 pass
             # javabridge.detach()
             # jpype.detachThreadFromJVM()
@@ -2458,7 +2457,7 @@ class CziJpgxrReader(SlideReader):
                        f"Selecting series with largest image, "
                        f"which is series {series}")
 
-                valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
+                valtils.print_warning(msg, warning_type=None)
 
         self._series = series
         self.series = series
@@ -3574,17 +3573,17 @@ def get_slide_reader(src_f, series=None):
             msg = (f"SlideScore URL detected: {src_f}. "
                    f"SlideScoreSlideReader requires slidescore_client, study_id, and image_id. "
                    f"Please provide the reader instance in reader_dict instead of relying on auto-detection.")
-            valtils.print_warning(msg, rgb=Fore.YELLOW)
+            valtils.print_warning(msg)
             return None
         else:
             msg = f"SlideScore URL detected but SlideScore-python-sdk is not installed: {src_f}"
-            valtils.print_warning(msg, rgb=Fore.RED)
+            valtils.print_warning(msg)
             return None
     
     f_extension = slide_tools.get_slide_extension(src_f)
     if f_extension is None:
         msg = f"Unable to find reader to open {os.path.split(src_f)[-1]}"
-        valtils.print_warning(msg, rgb=Fore.RED)
+        valtils.print_warning(msg)
         return None
 
     is_ome_tiff = check_is_ome(src_f)
@@ -3644,7 +3643,7 @@ def get_slide_reader(src_f, series=None):
                 return CziJpgxrReader
             else:
                 msg = f"Unable to find reader to open {os.path.split(src_f)[-1]}"
-                valtils.print_warning(msg, rgb=Fore.RED)
+                valtils.print_warning(msg)
 
                 return None
 
@@ -3659,7 +3658,7 @@ def get_slide_reader(src_f, series=None):
         pass
 
     msg = f"Unable to find reader to open {os.path.split(src_f)[-1]}"
-    valtils.print_warning(msg, rgb=Fore.RED)
+    valtils.print_warning(msg)
 
     return None
 
