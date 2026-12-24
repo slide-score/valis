@@ -14,15 +14,11 @@ authors = [
 license = {text = "MIT"}
 requires-python = ">=3.9"
 dependencies = [
-    "beautifulsoup4<5.0.0,>=4.11.1",
-    "scyjava<2.0.0,>=1.8.1",
     "colorama<1.0.0,>=0.4.6",
     "colour-science>0.4.2",
     "fastcluster<2.0.0,>=1.2.6",
-    "jpype1<2.0.0,>=1.4.1",
     "matplotlib<4.0.0,>=3.6.3",
     "numpy>1.23,<2.0.0",
-    "ome-types<1.0.0,>=0.3.2",
     "opencv-contrib-python-headless==4.9.0.80",
     "pandas>=2.0.0",
     "pillow>=10.3.0",
@@ -34,7 +30,6 @@ dependencies = [
     "weightedstats<1.0.0,>=0.4.1",
     "pqdm<1.0.0,>=0.2.0",
     "markupsafe<3.0.0,>=2.0.0",
-    "aicspylibczi<4.0.0,>=3.1.2",
     "setuptools>=69.0.3",
     "scikit-image<1.0.0,>=0.24.0",
     "kornia<1.0.0,>=0.7.3",
@@ -42,13 +37,27 @@ dependencies = [
     "torchvision<1.0.0,>=0.20.1",
     "openpyxl<4.0.0,>=3.1.5",
     "simpleitk<3.0.0,>=2.4.1",
-    "lxml>=5.4.0",
     "pyvips>2.2.1",
     "torch>=2.7.1",
 ]
 name = "valis-wsi"
 version = "1.2.0"
 description = ""
+
+[project.optional-dependencies]
+# Reading slides with Bio-Formats (needs a JVM). Dev / non-pyvips formats only.
+bioformats = [
+    "jpype1<2.0.0,>=1.4.1",
+    "scyjava<2.0.0,>=1.8.1",
+]
+# Reading CZI files with aicspylibczi (CziJpgxrReader)
+czi = [
+    "aicspylibczi<4.0.0,>=3.1.2",
+]
+# Writing ome.tiff files (warp_and_save_slide(s), save_ome_tiff, ...)
+ometiff = [
+    "ome-types<1.0.0,>=0.3.2",
+]
 
 [dependency-groups]
 dev = [

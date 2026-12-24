@@ -31,7 +31,6 @@ from itertools import chain
 import cv2
 import matplotlib.pyplot as plt
 from colorama import Fore
-import jpype
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -263,7 +262,10 @@ def load_registrar(src_f):
     """
     try:
         registrar = pickle.load(open(src_f, 'rb'))
-    except jpype._core.JVMNotRunning:
+    except Exception as e:
+        # jpype._core.JVMNotRunning. jpype is optional, so match by name
+        if type(e).__name__ != "JVMNotRunning":
+            raise
         init_jvm()
         registrar = pickle.load(open(src_f, 'rb'))
 

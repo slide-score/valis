@@ -14,7 +14,6 @@ import re
 import multiprocessing
 from pqdm.threads import pqdm
 from scipy import stats
-from bs4 import BeautifulSoup
 from statistics import mode
 import time
 import sys
@@ -22,11 +21,7 @@ import re
 import itertools
 import xml.etree.ElementTree as elementTree
 import unicodedata
-import ome_types
-import jpype
-from aicspylibczi import CziFile
 from tqdm import tqdm
-import scyjava
 from difflib import get_close_matches
 import traceback
 import requests
@@ -46,9 +41,48 @@ from . import valtils
 from . import slide_tools
 from . import warp_tools
 from . import valtils
+from . import xml_tools
 
 
 pyvips.cache_set_max(0)
+
+
+# Optional dependencies #
+#-----------------------#
+# Bio-Formats (jpype1 + scyjava), CZI (aicspylibczi) and OME-XML writing
+# (ome-types) are optional extras, imported only when actually needed.
+
+def _import_optional(module_name, extra):
+    """Import an optional dependency, or raise an ImportError naming the extra"""
+    import importlib
+    try:
+        return importlib.import_module(module_name)
+    except ImportError as e:
+        msg = (f"{module_name} is required for this operation but is not installed. "
+               f"Install it with `pip install valis-wsi[{extra}]`")
+        raise ImportError(msg) from e
+
+
+def bioformats_available():
+    """Whether the optional Bio-Formats dependencies (jpype1, scyjava) are installed"""
+    try:
+        import jpype
+        import scyjava
+    except ImportError:
+        return False
+
+    return True
+
+
+def jvm_started():
+    """Whether the Bio-Formats JVM is running. Never imports jpype"""
+    jpype = sys.modules.get("jpype")
+    return jpype is not None and jpype.isJVMStarted()
+
+
+def _czi_file(src_f):
+    CziFile = _import_optional("aicspylibczi", "czi").CziFile
+    return CziFile(src_f)
 
 CMAP_AUTO = "auto"
 """
@@ -246,8 +280,10 @@ def init_jvm(jar=None, mem_gb=10):
     ----------
     mem_gb : int
         Amount of memory, in GB, for JVM
+
+    Requires the optional `bioformats` extra (jpype1, scyjava).
     """
-    import jpype
+    jpype = _import_optional("jpype", "bioformats")
     if not jpype.isJVMStarted():
         global FormatTools
         global BF_MICROMETER
@@ -270,6 +306,7 @@ def init_jvm(jar=None, mem_gb=10):
             jpype.startJVM(f"-Djava.awt.headless=true -Xmx{mem_gb}G", classpath=jar)
 
         else:
+            scyjava = _import_optional("scyjava", "bioformats")
             scyjava.config.endpoints.extend(['ome:formats-gpl', 'ome:jxrlib-all'])
             scyjava.start_jvm([f"-Xmx{mem_gb}G"])
 
@@ -297,14 +334,20 @@ def init_jvm(jar=None, mem_gb=10):
 
 def kill_jvm():
     """Kill JVM for BioFormats
-    """
-    try:
-        scyjava.shutdown_jvm()
-        msg = "JVM has been killed. If this was due to an error, then a new Python session will need to be started"
-        valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
 
-    except NameError:
-        pass
+    Does nothing if the JVM was never started (e.g. jpype is not installed).
+    """
+    if not jvm_started():
+        return
+
+    try:
+        import scyjava
+        scyjava.shutdown_jvm()
+    except ImportError:
+        sys.modules["jpype"].shutdownJVM()
+
+    msg = "JVM has been killed. If this was due to an error, then a new Python session will need to be started"
+    valtils.print_warning(msg, warning_type=None, rgb=valtils.Fore.GREEN)
 
 
 def get_bioformats_version():
@@ -323,7 +366,7 @@ def get_bf_readable_formats():
 
     """
 
-    if not jpype.isJVMStarted():
+    if not jvm_started():
         init_jvm()
 
     baseReader = loci.formats.ImageReader()
@@ -448,7 +491,7 @@ def check_czi_jpegxr(src_f):
     if f_extension != ".czi":
         return False
 
-    czi = CziFile(src_f)
+    czi = _czi_file(src_f)
     is_czi_jpgxr = False
     comp_tree = czi.meta.findall(".//OriginalCompressionMethod")
     if len(comp_tree) > 0:
@@ -490,8 +533,66 @@ def check_to_use_openslide(src_f):
     return use_openslide
 
 
+def _ome_xml_from_tiff(src_f):
+    """ImageDescription of the first page of a tiff, like `ome_types.from_tiff` reads"""
+    vips_img = pyvips.Image.tiffload(src_f)
+    if "image-description" not in vips_img.get_fields():
+        raise ValueError(f"{src_f} has no ImageDescription")
+
+    return vips_img.get("image-description")
+
+
+def get_ome_info(x):
+    """Get read-only OME-XML metadata (`xml_tools.OmeInfo`)
+
+    Lightweight replacement for `get_ome_obj` when the metadata is only
+    read, so that reading slides does not require ome-types.
+
+    Paramters
+    ---------
+    x: str
+        Either OME-XML or path to ome.tiff
+
+    Returns
+    -------
+    ome_info : xml_tools.OmeInfo
+        Has the same `images[i].pixels...` attributes as an
+        ome_types.model.ome.OME object, and `to_xml()` returns the xml.
+        None if the OME-XML could not be read.
+
+    """
+
+    x = str(x)
+    is_file = os.path.exists(x)
+    ome_info = None
+    try:
+        if is_file:
+            ome_info = xml_tools.ome_from_xml(_ome_xml_from_tiff(x))
+        else:
+            ome_info = xml_tools.ome_from_xml(x)
+
+    except Exception as e:
+        # Sometimes the image description does not contain the ome-xml.
+        # Seems to be the case for ImageJ exports, at least
+        if is_file:
+            try:
+                if not bioformats_available():
+                    raise ImportError("Bio-Formats (optional extra `bioformats`) is not installed")
+                bf_rdr, bf_meta = get_bioformats_reader_and_meta(x)
+                meta_xml = str(bf_meta.dumpXML())
+                ome_info = xml_tools.ome_from_xml(meta_xml)
+
+            except Exception as e:
+                valtils.print_warning(f"Could not get OME-XML for image {x}, due to the following error: {e}")
+
+    return ome_info
+
+
 def get_ome_obj(x):
     """Get ome_types.model.ome.OME object
+
+    Requires the optional `ometiff` extra (ome-types). Use `get_ome_info`
+    if the metadata only needs to be read.
 
     Paramters
     ---------
@@ -503,6 +604,7 @@ def get_ome_obj(x):
     ome_obj : ome_types.model.ome.OME
 
     """
+    ome_types = _import_optional("ome_types", "ometiff")
 
     x = str(x)
     is_file = os.path.exists(x)
@@ -544,7 +646,7 @@ def check_is_ome(src_f):
     is_ome = re.search(".ome", src_f) is not None and re.search(".tif*", src_f) is not None
     if is_ome:
         # Verify that image is valid ome.tiff
-        ome_obj = get_ome_obj(src_f)
+        ome_obj = get_ome_info(src_f)
         if ome_obj is None:
             is_ome = False
 
@@ -709,7 +811,7 @@ def check_xml_img_match(xml, vips_img, metadata, series=0):
     """ Make sure that provided xml and image match.
     If there is a mismatch (i.e. channel number), the values in the image take precedence
     """
-    ome_obj = get_ome_obj(xml)
+    ome_obj = get_ome_info(xml)
     if len(ome_obj.images) > 0:
         ome_img = ome_obj.images[series].pixels
         ome_nc = ome_img.size_c
@@ -785,10 +887,10 @@ def get_bioformats_reader_and_meta(src_f):
 
 def metadata_from_xml(xml, name, server, series=0, metadata=None):
     """
-    Use ome-types to extract metadata from xml.
+    Extract metadata from OME-XML.
     """
 
-    ome_info = get_ome_obj(xml)
+    ome_info = get_ome_info(xml)
     ome_img = ome_info.images[series]
 
     if metadata is None:
@@ -837,6 +939,7 @@ def openslide_desc_2_omexml(vips_img):
 
     """
     assert "openslide.vendor" in vips_img.get_fields(), "image does not appear to be openslide metadata"
+    ome_types = _import_optional("ome_types", "ometiff")
     img_shape_wh = warp_tools.get_shape(vips_img)[0:2][::-1]
     x, y, z, c, t = get_shape_xyzct(shape_wh=img_shape_wh, n_channels=vips_img.bands)
 
@@ -1252,7 +1355,7 @@ class BioFormatsSlideReader(SlideReader):
             xywh = tile_bbox_list[idx]
             # javabridge.attach()
             # jpype.attachThreadToJVM()
-            jpype.java.lang.Thread.attach()
+            sys.modules["jpype"].java.lang.Thread.attach()
             try:
                 tile = self.slide2image(level, series, xywh=tuple(xywh), z=z, t=t)
             except Exception as e:
@@ -1261,7 +1364,7 @@ class BioFormatsSlideReader(SlideReader):
                 pass
             # javabridge.detach()
             # jpype.detachThreadFromJVM()
-            jpype.java.lang.Thread.detach()
+            sys.modules["jpype"].java.lang.Thread.detach()
 
             tile_array[idx] = slide_tools.numpy2vips(tile, self.metadata.pyvips_interpretation)
 
@@ -1667,7 +1770,7 @@ class VipsSlideReader(SlideReader):
 
         if "image-description" in vips_img.get_fields():
             is_image_J = re.search("imagej", vips_img.get("image-description").lower()) is not None
-            if is_image_J:
+            if is_image_J and bioformats_available():
                 slide_meta = self._get_metadata_bf()
                 return slide_meta
 
@@ -1717,7 +1820,7 @@ class VipsSlideReader(SlideReader):
         if img_xml is not None and not self.use_openslide:
             # Don't check openslide images, as metadata counts alpha channel
             try:
-                ome_info = get_ome_obj(img_xml)
+                ome_info = get_ome_info(img_xml)
                 assert len(ome_info.images) > 0
             except:
                 return None
@@ -1896,7 +1999,11 @@ class VipsSlideReader(SlideReader):
         vips_fields = vips_img.get_fields()
 
         if "openslide.vendor" in vips_fields:
-            img_desc = openslide_desc_2_omexml(vips_img)
+            try:
+                img_desc = openslide_desc_2_omexml(vips_img)
+            except ImportError:
+                # ome-types not installed. Metadata will be read with pyvips instead
+                img_desc = None
 
         elif "image-description" in vips_fields:
             img_desc = vips_img.get("image-description")
@@ -1934,7 +2041,7 @@ class VipsSlideReader(SlideReader):
                 page_metadata = page.get("image-description")
 
                 with valtils.HiddenPrints():
-                    page_soup = BeautifulSoup(page_metadata, features="lxml")
+                    page_soup = xml_tools.parse_html_like(page_metadata)
 
                 cname = page_soup.find("name")
 
@@ -2309,7 +2416,7 @@ class FlattenedPyramidReader(VipsSlideReader):
         vips_fields = vips_img.get_fields()
         if "image-description" in vips_fields:
             img_desc = vips_img.get("image-description")
-            soup = BeautifulSoup(img_desc, features="xml")
+            soup = xml_tools.parse_xml_like(img_desc)
 
             channel_names = cname_from_tag_name(soup)
             if len(channel_names) == 0:
@@ -2350,7 +2457,7 @@ class FlattenedPyramidReader(VipsSlideReader):
             page = pyvips.Image.new_from_file(self.src_f, page=0)
             page_metadata = page.get("image-description")
 
-            page_soup = BeautifulSoup(page_metadata, features="lxml")
+            page_soup = xml_tools.parse_html_like(page_metadata)
             # channels = page_soup.findAll("channel") # deprecated
             # response = page_soup.findAll("response") # deprecated
             channels = page_soup.find_all("channel")
@@ -2429,14 +2536,7 @@ class CziJpgxrReader(SlideReader):
             will be set to the series associated with the largest image.
 
         """
-        try:
-            from aicspylibczi import CziFile
-        except Exception as e:
-            traceback_msg = traceback.format_exc()
-            msg = "Please install aicspylibczi"
-            valtils.print_warning(msg, traceback_msg=traceback_msg)
-
-        czi_reader = CziFile(src_f)
+        czi_reader = _czi_file(src_f)
         self.original_meta_dict = valtils.etree_to_dict(czi_reader.meta)
 
         self.is_bgr = False
@@ -2484,7 +2584,7 @@ class CziJpgxrReader(SlideReader):
 
         """
 
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
         img, shp = czi_reader.read_image(S=self.series)
         shp = dict(shp)
         if img.ndim == 4 and shp["T"] == 1:
@@ -2499,7 +2599,7 @@ class CziJpgxrReader(SlideReader):
 
     def _read_mosaic(self, level=0, xywh=None, *args, **kwargs):
         # Note, tried multiprocessing (see below), but get blank image.
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
 
         out_shape_wh = self.metadata.slide_dimensions[0]
         tile_bboxes = czi_reader.get_all_mosaic_tile_bounding_boxes(C=0)
@@ -2538,7 +2638,7 @@ class CziJpgxrReader(SlideReader):
             print("Reading whole image")
             vips_img = self._read_whole_img(level=level, xywh=xywh,*args, **kwargs)
 
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
         if xywh is not None:
             vips_img = vips_img.extract_area(*xywh)
 
@@ -2593,7 +2693,7 @@ class CziJpgxrReader(SlideReader):
 
         """
 
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
         dims_dict = czi_reader.get_dims_shape()
 
         n_scenes = len(dims_dict)
@@ -2649,7 +2749,7 @@ class CziJpgxrReader(SlideReader):
             Whether or not the image is RGB
 
         """
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
         self.is_bgr = czi_reader.pixel_type.startswith("bgr")
         _is_rgb = czi_reader.pixel_type.startswith("rgb")
         is_rgb  =_is_rgb or self.is_bgr
@@ -2740,7 +2840,7 @@ class CziJpgxrReader(SlideReader):
         """
         zoom_levels = self._get_zoom_levels(scene)
 
-        czi_reader = CziFile(self.src_f)
+        czi_reader = _czi_file(self.src_f)
         scene_bbox = czi_reader.get_all_scene_bounding_boxes()[scene]
         scence_l0_wh = np.array([scene_bbox.w, scene_bbox.h])
         slide_dimensions = np.round(scence_l0_wh*zoom_levels[..., np.newaxis]).astype(int)
@@ -2827,7 +2927,7 @@ class ImageReader(SlideReader):
         slide_meta.slide_dimensions = self._get_slide_dimensions(pil_img)
 
         f_extension = slide_tools.get_slide_extension(self.src_f)
-        if f_extension in BF_READABLE_FORMATS:
+        if f_extension in BF_READABLE_FORMATS and bioformats_available():
             with valtils.HiddenPrints():
                 bf_reader = BioFormatsSlideReader(self.src_f)
 
@@ -3599,7 +3699,7 @@ def get_slide_reader(src_f, series=None):
 
     one_series = True
     if is_ome_tiff:
-        ome_obj = get_ome_obj(src_f)
+        ome_obj = get_ome_info(src_f)
         one_series = len(ome_obj.images) <= 1
 
     can_use_vips = check_to_use_vips(src_f)
@@ -3610,18 +3710,23 @@ def get_slide_reader(src_f, series=None):
         return VipsSlideReader
 
     if is_czi:
-        is_jpegxr = check_czi_jpegxr(src_f)
         is_m1_mac = valtils.check_m1_mac()
-        if is_m1_mac and is_jpegxr:
+        if is_m1_mac and check_czi_jpegxr(src_f):
             msg = "Will likely be errors using Bioformats to read a JPEGXR compressed CZI on this Apple M1 machine. Will use CziJpgxrReader instead."
             return CziJpgxrReader
 
     # Check to see if Bio-formats will work
-    init_jvm()
-    can_read_meta_bf, can_read_img_bf = check_to_use_bioformats(src_f, series=series)
+    has_bf = bioformats_available()
+    if has_bf:
+        init_jvm()
+        can_read_meta_bf, can_read_img_bf = check_to_use_bioformats(src_f, series=series)
+    else:
+        # Bio-Formats is an optional extra
+        can_read_meta_bf, can_read_img_bf = False, False
     can_use_bf = can_read_meta_bf and can_read_img_bf
     if is_flattened_tiff:
-        _, bf_reads_flat = check_flattened_pyramid_tiff(src_f, check_with_bf=True)[0:2]
+        if has_bf:
+            _, bf_reads_flat = check_flattened_pyramid_tiff(src_f, check_with_bf=True)[0:2]
         # Give preference to BioFormatsSlideReader since it will be faster
         if bf_reads_flat and can_read_img_bf:
             return BioFormatsSlideReader
@@ -3634,7 +3739,13 @@ def get_slide_reader(src_f, series=None):
             return BioFormatsSlideReader
         else:
             # Bio-formats unable to read CZI. Check if it is due to jpgxr compression
-            czi = CziFile(src_f)
+            try:
+                czi = _czi_file(src_f)
+            except ImportError as e:
+                msg = (f"Reading {os.path.split(src_f)[-1]} requires Bio-Formats or aicspylibczi. "
+                       f"Install one of the optional extras: `pip install valis-wsi[bioformats]` "
+                       f"or `pip install valis-wsi[czi]`")
+                raise ImportError(msg) from e
             comp_tree = czi.meta.findall(".//OriginalCompressionMethod")
             if len(comp_tree) > 0:
                 is_czi_jpgxr = comp_tree[0].text.lower() == "jpgxr"
@@ -3658,6 +3769,12 @@ def get_slide_reader(src_f, series=None):
         return ImageReader
     except:
         pass
+
+    if not has_bf and BF_READABLE_FORMATS is not None and f_extension in BF_READABLE_FORMATS:
+        msg = (f"Unable to find reader to open {os.path.split(src_f)[-1]}. "
+               f"It may be readable with Bio-Formats, which requires the optional extra: "
+               f"`pip install valis-wsi[bioformats]`")
+        raise ImportError(msg)
 
     msg = f"Unable to find reader to open {os.path.split(src_f)[-1]}"
     valtils.print_warning(msg, rgb=Fore.RED)
@@ -3734,6 +3851,7 @@ def create_channel(channel_id, name=None, color=None, samples_per_pixel=1):
         Channel object
 
     """
+    ome_types = _import_optional("ome_types", "ometiff")
 
     if name is not None:
         unicode_name = unicodedata.normalize('NFKD', name).encode('ASCII', 'ignore')
@@ -3906,6 +4024,7 @@ def create_ome_xml(shape_xyzct, bf_dtype, is_rgb, pixel_physical_size_xyu=None, 
         ome_types.model.OME object containing ome-xml metadata
 
     """
+    ome_types = _import_optional("ome_types", "ometiff")
 
     # Minimal ome-xml
     x, y, z, c, t = shape_xyzct

@@ -9,7 +9,8 @@ def pytest_sessionstart(session):
     Called after the Session object has been created and
     before performing collection and entering the run test loop.
     """
-    slide_io.init_jvm()
+    if slide_io.bioformats_available():
+        slide_io.init_jvm()
 
 
 def pytest_sessionfinish(session, exitstatus):

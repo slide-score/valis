@@ -226,9 +226,9 @@ def get_img_type(img_f):
         return TYPE_SLIDE_NAME
 
     # Finally, see if Bioformats can read slide.
-    if slide_io.BF_READABLE_FORMATS is None:
+    if slide_io.BF_READABLE_FORMATS is None and slide_io.bioformats_available():
         slide_io.init_jvm()
-    can_use_bf = f_extension in slide_io.BF_READABLE_FORMATS
+    can_use_bf = slide_io.BF_READABLE_FORMATS is not None and f_extension in slide_io.BF_READABLE_FORMATS
     if can_use_bf:
         return TYPE_SLIDE_NAME
 
