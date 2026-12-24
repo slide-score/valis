@@ -6,7 +6,7 @@ import kornia
 import numpy as np
 import os
 import pickle
-from fastcluster import linkage
+from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
 from scipy.cluster.hierarchy import optimal_leaf_ordering, leaves_list
 from skimage import transform, io
@@ -172,7 +172,7 @@ def order_Dmat(D):
 
     D = D.copy()
     sq_D = squareform(D)
-    Z = linkage(sq_D, 'single', preserve_input=True)
+    Z = linkage(sq_D, 'single')
 
     optimal_Z = optimal_leaf_ordering(Z, sq_D)
     ordered_leaves = leaves_list(optimal_Z)
