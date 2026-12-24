@@ -113,6 +113,17 @@ def _env_flag(name, default):
     return v.strip().lower() not in ("0", "false", "no", "off")
 
 
+CUDA_PROVIDER_OPTIONS = {
+    # Image sizes change with every slide; an exhaustive cuDNN search would run for each new shape
+    "cudnn_conv_algo_search": "HEURISTIC",
+}
+
+
+def _provider_list(providers):
+    """Providers with options, for `InferenceSession`. The CUDA path is untested."""
+    return [(p, dict(CUDA_PROVIDER_OPTIONS)) if p == "CUDAExecutionProvider" else p for p in providers]
+
+
 def _n_cpus():
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
@@ -177,7 +188,7 @@ def get_session(rel_path):
                     # LightGlue several times slower on a busy machine
                     so.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 so.log_severity_level = 3
-                sess = ort.InferenceSession(path, sess_options=so, providers=list(providers))
+                sess = ort.InferenceSession(path, sess_options=so, providers=_provider_list(providers))
                 _SESSIONS[key] = sess
 
     return sess
