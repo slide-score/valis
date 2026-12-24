@@ -14,7 +14,6 @@ from . import warp_tools
 from . import valtils
 from . import viz
 
-from pqdm.threads import pqdm
 
 ROI_MASK = "mask"
 ROI_MATCHES = "matches"
@@ -322,7 +321,7 @@ class MicroRigidRegistrar(object):
 
         with suppress(UserWarning):
             # Avoid printing warnings that not enough matches were found, which can happen frequently with this
-            res = pqdm(range(n_tiles), _match_tile, n_jobs=n_cpu)
+            res = valtils.thread_map(_match_tile, range(n_tiles), n_jobs=n_cpu)
 
         # Remove tiles that didn't have any matches
         high_rez_moving_match_xy_list = [xy for xy in high_rez_moving_match_xy_list if xy is not None]

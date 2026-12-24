@@ -12,7 +12,6 @@ from PIL import Image
 import pathlib
 import re
 import multiprocessing
-from pqdm.threads import pqdm
 from scipy import stats
 from bs4 import BeautifulSoup
 from statistics import mode
@@ -1266,7 +1265,7 @@ class BioFormatsSlideReader(SlideReader):
             tile_array[idx] = slide_tools.numpy2vips(tile, self.metadata.pyvips_interpretation)
 
         n_cpu = valtils.get_ncpus_available() - 1
-        res = pqdm(range(n_tiles), tile2vips_threaded, n_jobs=n_cpu, unit="tiles", leave=None)
+        res = valtils.thread_map(tile2vips_threaded, range(n_tiles), n_jobs=n_cpu, unit="tiles", leave=None)
 
         return tile_array
 

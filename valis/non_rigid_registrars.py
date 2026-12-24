@@ -16,7 +16,6 @@ import pyvips
 from copy import deepcopy
 import multiprocessing
 import threading
-from pqdm.threads import pqdm
 import inspect
 from . import viz
 from . import warp_tools
@@ -1647,7 +1646,7 @@ class NonRigidTileRegistrar(object):
 
         lock = multiprocessing.Lock()
         args = [{"tile_idx":i, "lock":lock} for i in range(self.n_tiles)]
-        res = pqdm(args, self.reg_tile, n_jobs=n_cpu, unit="image", leave=None, argument_type='kwargs')
+        res = valtils.thread_map(self.reg_tile, args, n_jobs=n_cpu, argument_type='kwargs', unit="image", leave=None)
 
         bk_dxdy = warp_tools.stitch_tiles(self.bk_dxdy_tiles, self.expanded_bboxes, self.n_rows, self.n_cols, self.tile_buffer)
         fwd_dxdy = warp_tools.stitch_tiles(self.fwd_dxdy_tiles, self.expanded_bboxes, self.n_rows, self.n_cols, self.tile_buffer)

@@ -16,7 +16,6 @@ import warnings
 from tqdm import tqdm
 import pathlib
 from time import time
-from pqdm.threads import pqdm
 import functools
 from colorama import Fore, Style
 from scipy import stats
@@ -670,7 +669,7 @@ class SerialRigidRegistrar(object):
 
         pairs = [(i, j) for i in range(self.size) for j in range(i+1, self.size)]
         n_cpu = valtils.get_ncpus_available() - 1
-        res = pqdm(pairs, match_adj_fxn, n_jobs=max(1, min(n_cpu, len(pairs))), desc=MATCHING_MSG, unit="pair", leave=None)
+        res = valtils.thread_map(match_adj_fxn, pairs, n_jobs=max(1, min(n_cpu, len(pairs))), desc=MATCHING_MSG, unit="pair", leave=None)
 
     def get_common_desc(self, current_img_obj, neighbor_obj, nf_kp_idx):
         """Get descriptors that correspond to filtered neighbor points

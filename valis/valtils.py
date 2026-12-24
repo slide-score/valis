@@ -112,6 +112,66 @@ def check_m1_mac():
     return is_mac_m1
 
 
+def thread_map(fxn, items, n_jobs, argument_type=None, **tqdm_kwargs):
+    """Apply `fxn` to each item in `items` using a thread pool, with a progress bar
+
+    Replaces `pqdm.threads.pqdm` and behaves like it: results are in the same
+    order as `items`, and when `n_jobs` > 1 an exception raised by `fxn` is
+    returned in place of that item's result rather than raised. When `n_jobs`
+    is 1 the items are processed serially and exceptions are raised.
+
+    Parameters
+    ----------
+    fxn : callable
+        Function to apply to each item
+
+    items : iterable
+        Items to process
+
+    n_jobs : int
+        Number of threads
+
+    argument_type : str, optional
+        None to call fxn(item), "args" to call fxn(*item), or "kwargs" to call fxn(**item)
+
+    tqdm_kwargs : dict
+        Keyword arguments passed to tqdm, e.g. `desc`, `unit` or `leave`
+
+    Returns
+    -------
+    results : list
+        `fxn`'s result, or the exception it raised, for each item
+
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from tqdm.auto import tqdm
+
+    if argument_type == "kwargs":
+        call = lambda x: fxn(**x)
+    elif argument_type == "args":
+        call = lambda x: fxn(*x)
+    else:
+        call = fxn
+
+    items = list(items)
+    if n_jobs == 1:
+        return [call(x) for x in tqdm(items, **tqdm_kwargs)]
+
+    with ThreadPoolExecutor(max_workers=max(1, n_jobs)) as pool:
+        futures = [pool.submit(call, x) for x in items]
+        for _ in tqdm(as_completed(futures), total=len(futures), **tqdm_kwargs):
+            pass
+
+    results = []
+    for future in futures:
+        try:
+            results.append(future.result())
+        except Exception as e:
+            results.append(e)
+
+    return results
+
+
 from . import slide_tools # Put import here to avoid circular imports
 def get_name(f):
 
