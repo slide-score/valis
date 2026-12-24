@@ -37,18 +37,26 @@ dependencies = [
     "aicspylibczi<4.0.0,>=3.1.2",
     "setuptools>=69.0.3",
     "scikit-image<1.0.0,>=0.24.0",
-    "kornia<1.0.0,>=0.7.3",
-    "einops<1.0.0,>=0.8.0",
-    "torchvision<1.0.0,>=0.20.1",
     "openpyxl<4.0.0,>=3.1.5",
     "simpleitk<3.0.0,>=2.4.1",
     "lxml>=5.4.0",
     "pyvips>2.2.1",
-    "torch>=2.7.1",
+    # DISK + LightGlue run on onnxruntime. On a GPU server replace it with onnxruntime-gpu
+    # (same `onnxruntime` module; the two packages must not be installed together).
+    "onnxruntime>=1.17",
 ]
 name = "valis-wsi"
 version = "1.2.0"
 description = ""
+
+[project.optional-dependencies]
+# PyTorch models: SuperPoint/SuperGlue, DeDoDe, RAFT, `backend="torch"` of DiskFD/LightGlueMatcher,
+# and tools/export_onnx.py (which also needs `onnx`)
+torch = [
+    "torch>=2.7.1",
+    "torchvision<1.0.0,>=0.20.1",
+    "kornia<1.0.0,>=0.7.3",
+]
 
 [dependency-groups]
 dev = [

@@ -2,8 +2,6 @@
 Methods to work with slides, after being opened using slide_io
 
 """
-import torch
-import kornia
 
 import os
 import pyvips

@@ -4,9 +4,6 @@ Classes and functions to register a collection of images
 import logging
 logging.basicConfig(level=logging.WARNING)
 
-import torch
-import kornia
-import einops
 
 import traceback
 import re
