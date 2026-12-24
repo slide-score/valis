@@ -14,7 +14,7 @@ from threadpoolctl import ThreadpoolController
 import os
 from skimage import color as skcolor
 import pyvips
-import colour
+from . import color_conv
 from scipy import ndimage
 from shapely import LineString
 from scipy import stats, spatial, signal
@@ -30,7 +30,7 @@ from . import slide_io
 from . import warp_tools
 from . import valtils
 
-# Thread-safe wrappers around `colour`, see valtils.COLOUR_LOCK
+# Colour conversions, see valis.color_conv
 colour_convert = valtils.colour_convert
 Jab_to_JCh = valtils.Jab_to_JCh
 RGB_to_IHLS = valtils.RGB_to_IHLS
@@ -655,7 +655,7 @@ def standardize_colorfulness(img, c=DEFAULT_COLOR_STD_C, h=0):
     """
     # Convert to CAM16 #
     eps = np.finfo("float").eps
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         if 1 < img.max() <= 255 and np.issubdtype(img.dtype, np.integer):
             cam = colour_convert(img/255 + eps, 'sRGB', 'CAM16UCS')
         else:
@@ -666,7 +666,7 @@ def standardize_colorfulness(img, c=DEFAULT_COLOR_STD_C, h=0):
     hc = np.full_like(lum, h)
     new_a, new_b = cc * np.cos(hc), cc * np.sin(hc)
     new_cam = np.dstack([lum, new_a+eps, new_b+eps])
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb2 = colour_convert(new_cam, 'CAM16UCS', 'sRGB')
         rgb2 -= eps
 
@@ -692,7 +692,7 @@ def get_luminosity(img, **kwargs):
 
     """
 
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         if 1 < img.max() <= 255 and np.issubdtype(img.dtype, np.integer):
             cam = colour_convert(img/255, 'sRGB', 'CAM16UCS')
         else:
@@ -720,7 +720,7 @@ def calc_background_color_dist(img, brightness_q=0.99, mask=None, cspace="CAM16U
 
     """
     eps = np.finfo("float").eps
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         if 1 < img.max() <= 255 and np.issubdtype(img.dtype, np.integer):
             cam = colour_convert(img/255 + eps, 'sRGB', cspace)
         else:
@@ -880,13 +880,13 @@ def rgb2jab(rgb, cspace='CAM16UCS'):
         # 8-bit images typically have far fewer unique colours than pixels.
         uniq_rgb, inv = _unique_rgb_uint8(rgb)
         uniq_rgb01 = uniq_rgb/255.0
-        with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+        with color_conv.suppress_warnings():
             uniq_jab = colour_convert(uniq_rgb01+eps, 'sRGB', cspace)
 
         return uniq_jab[inv].reshape(rgb.shape)
 
     rgb01 = rgb255_to_rgb1(rgb)
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         jab = colour_convert(rgb01+eps, 'sRGB', cspace)
 
     return jab
@@ -894,7 +894,7 @@ def rgb2jab(rgb, cspace='CAM16UCS'):
 
 def jab2rgb(jab, cspace='CAM16UCS'):
     eps = np.finfo("float").eps
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb = colour_convert(jab+eps, cspace, 'sRGB')
 
     return rgb
@@ -911,7 +911,7 @@ def jch2rgb(jch, cspace="CAM16UCS", h_rotation=0):
 
     jab = np.dstack([jch[..., 0], a, b])
 
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb = colour_convert(jab + eps, cspace, 'sRGB')
 
     rgb = np.clip(rgb, 0, 1)

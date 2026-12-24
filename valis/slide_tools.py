@@ -8,7 +8,7 @@ import kornia
 import os
 import pyvips
 import numpy as np
-import colour
+from . import color_conv
 from matplotlib import colormaps
 import re
 from PIL import Image
@@ -418,10 +418,10 @@ def turbo_channel_colors(n_colors):
     """
 
     turbo = viz.turbo_cmap()[40:-40]
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
-        cam16 = colour.convert(turbo, 'sRGB', "CAM16UCS")
+    with color_conv.suppress_warnings():
+        cam16 = color_conv.convert(turbo, 'sRGB', "CAM16UCS")
         cam16[..., 0] *= 1.1
-        brighter_turbo = colour.convert(cam16, "CAM16UCS", 'sRGB')
+        brighter_turbo = color_conv.convert(cam16, "CAM16UCS", 'sRGB')
 
     brighter_turbo = np.clip(brighter_turbo, 0, 1)
 
