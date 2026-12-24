@@ -93,7 +93,7 @@ RUN sh /uv-installer.sh && rm /uv-installer.sh
 ENV PATH="/root/.local/bin/:$PATH"
 
 # RUN uv sync
-RUN uv pip install .
+RUN uv pip install ".[bioformats,czi,ometiff]"
 # Set path to use .venv Python
 ENV PATH="${WKDIR}/.venv/bin:$PATH"
 
