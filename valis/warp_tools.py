@@ -6,7 +6,6 @@ import shapely
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely.geometry import Polygon, MultiPolygon
-import matplotlib.pyplot as plt
 import numpy as np
 from skimage import draw, restoration, transform, filters, morphology
 import tqdm

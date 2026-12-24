@@ -9,7 +9,6 @@ import os
 import pyvips
 import numpy as np
 import colour
-from matplotlib import colormaps
 import re
 from PIL import Image
 from collections import Counter
@@ -361,6 +360,47 @@ def warp_slide(src_f, transformation_src_shape_rc, transformation_dst_shape_rc,
     return vips_warped
 
 
+# matplotlib's gist_rainbow colormap: (position, RGB) of its segments
+GIST_RAINBOW_DATA = ((0.0, (1.0, 0.0, 0.16)),
+                     (0.03, (1.0, 0.0, 0.0)),
+                     (0.215, (1.0, 1.0, 0.0)),
+                     (0.4, (0.0, 1.0, 0.0)),
+                     (0.586, (0.0, 1.0, 1.0)),
+                     (0.77, (0.0, 0.0, 1.0)),
+                     (0.954, (1.0, 0.0, 1.0)),
+                     (1.0, (1.0, 0.0, 0.75)))
+
+
+def gist_rainbow(x, n_lut=256):
+    """Sample matplotlib's gist_rainbow colormap without matplotlib
+
+    Same as `matplotlib.colormaps["gist_rainbow"](x)[..., 0:3]` for floats `x`
+    in [0, 1]: matplotlib looks values up in a `n_lut` entry table
+    interpolated from the colormap's segments.
+
+    Parameters
+    ----------
+    x : array-like
+        Values between 0 and 1
+
+    Returns
+    -------
+    rgb : ndarray
+        RGB values between 0 and 1, with shape x.shape + (3,)
+
+    """
+    seg_x = np.array([p for p, _ in GIST_RAINBOW_DATA]) * (n_lut - 1)
+    seg_rgb = np.array([rgb for _, rgb in GIST_RAINBOW_DATA])
+    lut_x = np.arange(n_lut, dtype=float)
+    lut = np.dstack([np.interp(lut_x, seg_x, seg_rgb[:, i]) for i in range(3)])[0]
+
+    idx = np.asarray(x, dtype=float) * n_lut
+    idx[idx == n_lut] = n_lut - 1
+    idx = np.clip(idx, 0, n_lut - 1).astype(int)
+
+    return lut[idx]
+
+
 def get_matplotlib_channel_colors(n_colors, name="gist_rainbow", min_lum=0.5, min_c=0.2):
     """Get channel colors using matplotlib colormaps
 
@@ -387,7 +427,11 @@ def get_matplotlib_channel_colors(n_colors, name="gist_rainbow", min_lum=0.5, mi
     n = 200
     if n_colors > n:
         n = n_colors
-    all_colors = colormaps[name](np.linspace(0, 1, n))[..., 0:3]
+    if name == "gist_rainbow":
+        all_colors = gist_rainbow(np.linspace(0, 1, n))
+    else:
+        from matplotlib import colormaps  # Optional dependency (valis-wsi[viz])
+        all_colors = colormaps[name](np.linspace(0, 1, n))[..., 0:3]
 
     # Only allow bright colors #
     jch = preprocessing.rgb2jch(all_colors)

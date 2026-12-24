@@ -21,7 +21,6 @@ from scipy import stats, spatial, signal
 from sklearn import cluster
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
-import matplotlib.pyplot as plt
 import shapely
 from shapely import ops
 import einops
@@ -975,6 +974,7 @@ def view_as_scatter(img, cspace_name, cspace_fxn=None, channel_1_idx=None, chann
     Useful when trying to find color thresholds
 
     """
+    import matplotlib.pyplot as plt  # Optional dependency (valis-wsi[viz])
 
     if mask is None:
         img_flat = img.reshape((-1, 3))

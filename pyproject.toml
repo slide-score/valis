@@ -18,7 +18,6 @@ dependencies = [
     "scyjava<2.0.0,>=1.8.1",
     "colour-science>0.4.2",
     "jpype1<2.0.0,>=1.4.1",
-    "matplotlib<4.0.0,>=3.6.3",
     "numpy>1.23,<2.0.0",
     "ome-types<1.0.0,>=0.3.2",
     "opencv-contrib-python-headless==4.9.0.80",
@@ -42,6 +41,11 @@ dependencies = [
 name = "valis-wsi"
 version = "1.2.0"
 description = ""
+
+[project.optional-dependencies]
+viz = [
+    "matplotlib<4.0.0,>=3.6.3",
+]
 
 [dependency-groups]
 dev = [

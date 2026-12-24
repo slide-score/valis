@@ -28,7 +28,6 @@ from pprint import pformat
 import json
 from itertools import chain
 import cv2
-import matplotlib.pyplot as plt
 import jpype
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager

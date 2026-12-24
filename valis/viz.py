@@ -2,7 +2,6 @@
 
 """
 import colour
-import matplotlib.pyplot as plt
 from skimage import draw, color, exposure, transform
 from scipy.cluster.hierarchy import dendrogram
 from scipy.spatial import distance
@@ -182,6 +181,7 @@ def draw_clusterd_D(D, optimal_Z):
     """Draw clustered distance matrix with dendrograms along the axes
 
     """
+    import matplotlib.pyplot as plt  # Optional dependency (valis-wsi[viz])
 
     fig = plt.figure()
     axdendro = fig.add_axes([0.013, 0.05, 0.1, 0.798])
@@ -833,6 +833,8 @@ def displacement_legend():
 
 
 def draw_displacement_legend():
+    import matplotlib.pyplot as plt  # Optional dependency (valis-wsi[viz])
+
     leg = displacement_legend()
     fig, ax = plt.subplots()
     plt.locator_params(nbins=10)
