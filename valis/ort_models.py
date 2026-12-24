@@ -155,18 +155,49 @@ def get_session(rel_path):
                 so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
                 so.intra_op_num_threads = n_threads
                 so.inter_op_num_threads = 1
-                # Shapes change with every image / keypoint count: the memory arena and memory
-                # patterns would keep growing and caching buffers for each new shape
-                so.enable_cpu_mem_arena = _env_flag(ARENA_ENV, False)
+                # Shapes change with every image / keypoint count, so memory patterns don't help
                 so.enable_mem_pattern = False
-                if not _env_flag(SPINNING_ENV, n_threads >= _n_cpus()):
-                    # Several sessions run concurrently; spinning threads would steal CPU from each other
+                arena = _arena_mode()
+                if arena == "shared":
+                    # One arena for all sessions (and threads) instead of one per session, which
+                    # would each keep their peak allocation
+                    _register_shared_arena(ort)
+                    so.add_session_config_entry("session.use_env_allocators", "1")
+                else:
+                    so.enable_cpu_mem_arena = arena == "session"
+                if not _env_flag(SPINNING_ENV, False):
+                    # Spinning worker threads waste CPU when other work (or other sessions running
+                    # concurrently in valis' worker threads) compete for the cores; that made
+                    # LightGlue several times slower on a busy machine
                     so.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 so.log_severity_level = 3
                 sess = ort.InferenceSession(path, sess_options=so, providers=list(providers))
                 _SESSIONS[key] = sess
 
     return sess
+
+
+def _arena_mode():
+    mode = os.environ.get(ARENA_ENV, "shared").strip().lower()
+    if mode in ("0", "off", "false", "no", "none"):
+        return "off"
+    if mode not in ("shared", "session"):
+        raise ValueError(f"{ARENA_ENV} must be 'shared', 'session' or 'off', not {mode!r}")
+    return mode
+
+
+_SHARED_ARENA = []
+
+
+def _register_shared_arena(ort):
+    with _LOCK:
+        if not _SHARED_ARENA:
+            mem_info = ort.OrtMemoryInfo("Cpu", ort.OrtAllocatorType.ORT_ARENA_ALLOCATOR, 0, ort.OrtMemType.DEFAULT)
+            # max_mem=0: no limit; arena_extend_strategy=1: kSameAsRequested (grow by what is
+            # needed, not by powers of 2); defaults for the initial chunk and dead bytes
+            arena_cfg = ort.OrtArenaCfg(0, 1, -1, -1)
+            ort.create_and_register_allocator(mem_info, arena_cfg)
+            _SHARED_ARENA.append(arena_cfg)
 
 
 def clear_sessions():
