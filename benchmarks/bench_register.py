@@ -89,6 +89,7 @@ def main():
                    help="non-rigid registrar: deepflow[:flow_scale] or dis[:preset[:flow_scale]], "
                         "e.g. deepflow:0.5 or dis:medium")
     p.add_argument("--reader", default=None, help="force a slide_io reader class, e.g. BioFormatsSlideReader")
+    p.add_argument("--no-measure-error", action="store_true", help="skip Valis.measure_error (as production does)")
     args = p.parse_args()
     if args.slidescore_images and not (args.slidescore_host and args.slidescore_key_file):
         p.error("--slidescore-images needs --slidescore-host and --slidescore-key-file "
@@ -142,6 +143,8 @@ def main():
     if args.reader:
         from valis import slide_io
         reg_kwargs["reader_cls"] = getattr(slide_io, args.reader)
+    if args.no_measure_error:
+        reg_kwargs["measure_error"] = False
     rigid, non_rigid, error_df = reg.register(**reg_kwargs)
     if prof:
         prof.disable()
@@ -153,7 +156,7 @@ def main():
         pass
 
     metrics = {}
-    cols = [c for c in error_df.columns if c.endswith("_D") or c.endswith("rTRE")]
+    cols = [] if error_df is None else [c for c in error_df.columns if c.endswith("_D") or c.endswith("rTRE")]
     for c in cols:
         s = error_df[c].dropna()
         if len(s):

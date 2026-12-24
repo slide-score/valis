@@ -4835,7 +4835,8 @@ class Valis(object):
                  if_processing_kwargs=DEFAULT_FLOURESCENCE_PROCESSING_ARGS,
                  processor_dict=None,
                  reader_cls=None,
-                 reader_dict=None):
+                 reader_dict=None,
+                 measure_error=True):
 
         """Register a collection of images
 
@@ -4900,6 +4901,12 @@ class Valis(object):
             to use to read that file. Valis will try to find an appropritate reader
             for any omitted files, or will use `reader_cls` as the default.
 
+        measure_error : bool, optional
+            Whether to estimate registration error from the feature matches after
+            registering (the default). If False, the error estimate is skipped, which
+            saves warping every matched point three times; `summary_df` is then None
+            and no "_summary.csv" is written.
+
         Returns
         -------
         rigid_registrar : SerialRigidRegistrar
@@ -4912,6 +4919,7 @@ class Valis(object):
 
         summary_df : Dataframe
             `summary_df` contains various information about the registration.
+            None if `measure_error` is False.
 
             The "from" column is the name of the image, while the "to" column
             name of the image it was aligned to. "from" is analagous to "moving"
@@ -4997,8 +5005,11 @@ class Valis(object):
 
             self._add_empty_slides()
 
-            print("\n==== Measuring error\n")
-            error_df = self.measure_error()
+            if measure_error:
+                print("\n==== Measuring error\n")
+                error_df = self.measure_error()
+            else:
+                error_df = None
             self.error_df = error_df
             self.cleanup()
 
@@ -5006,8 +5017,9 @@ class Valis(object):
 
             registrar_io.save_registrar_artifacts(self)
 
-            data_f_out = os.path.join(self.data_dir, self.name + "_summary.csv")
-            error_df.to_csv(data_f_out, index=False)
+            if error_df is not None:
+                data_f_out = os.path.join(self.data_dir, self.name + "_summary.csv")
+                error_df.to_csv(data_f_out, index=False)
 
         except Exception as e:
             traceback_msg = traceback.format_exc()
