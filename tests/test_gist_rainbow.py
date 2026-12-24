@@ -16,7 +16,8 @@ def test_gist_rainbow_matches_matplotlib():
 
 def test_channel_colors_match_matplotlib():
     from valis import preprocessing, viz
-    for n_colors in [1, 3, 7, 20, 250]:
+    # More colors than pass the brightness filter get shuffled randomly, so stay below that
+    for n_colors in [1, 3, 7, 20, 100]:
         all_colors = matplotlib.colormaps["gist_rainbow"](np.linspace(0, 1, max(200, n_colors)))[..., 0:3]
         jch = preprocessing.rgb2jch(all_colors)
         all_colors = all_colors[(jch[..., 0] >= 0.5) & (jch[..., 1] >= 0.2)]

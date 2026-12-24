@@ -389,10 +389,16 @@ def gist_rainbow(x, n_lut=256):
         RGB values between 0 and 1, with shape x.shape + (3,)
 
     """
+    # Same arithmetic as matplotlib.colors._create_lookup_table
     seg_x = np.array([p for p, _ in GIST_RAINBOW_DATA]) * (n_lut - 1)
     seg_rgb = np.array([rgb for _, rgb in GIST_RAINBOW_DATA])
-    lut_x = np.arange(n_lut, dtype=float)
-    lut = np.dstack([np.interp(lut_x, seg_x, seg_rgb[:, i]) for i in range(3)])[0]
+    lut_x = (n_lut - 1) * np.linspace(0, 1, n_lut)
+    ind = np.searchsorted(seg_x, lut_x)[1:-1]
+    distance = ((lut_x[1:-1] - seg_x[ind - 1]) / (seg_x[ind] - seg_x[ind - 1]))[:, None]
+    lut = np.vstack([seg_rgb[0],
+                     distance * (seg_rgb[ind] - seg_rgb[ind - 1]) + seg_rgb[ind - 1],
+                     seg_rgb[-1]])
+    lut = np.clip(lut, 0.0, 1.0)
 
     idx = np.asarray(x, dtype=float) * n_lut
     idx[idx == n_lut] = n_lut - 1
