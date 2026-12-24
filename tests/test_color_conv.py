@@ -11,6 +11,9 @@ from valis import color_conv
 colour = pytest.importorskip("colour")
 
 TOL = 1e-6
+# Out-of-gamut inputs can give huge values (e.g. Jzazbz a, b ~1e12 for negative XYZ),
+# where float rounding differences are larger than TOL in absolute terms.
+REL_TOL = 1e-9
 EPS = np.finfo("float").eps
 SPACES = ["CAM16UCS", "JzAzBz", "Hunter Lab", "Hunter LAB", "Oklab", "IHLS", "CIE XYZ", "RGB"]
 EXAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples", "example_datasets")
@@ -38,7 +41,12 @@ def _max_diff(a, b):
     assert np.array_equal(np.isfinite(a), np.isfinite(b))
     if not finite.any():
         return 0.0
-    return float(np.max(np.abs(a[finite] - b[finite])))
+    a, b = a[finite], b[finite]
+    d = np.abs(a - b)
+    # Report large values by their relative difference, scaled so it compares against TOL
+    big = np.abs(b) > TOL / REL_TOL
+    d[big] = d[big] / np.abs(b[big]) * (TOL / REL_TOL)
+    return float(np.max(d))
 
 
 def _rgb_samples():

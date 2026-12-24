@@ -55,7 +55,7 @@ _SRGB_V_THRESH = 0.0031308 * 12.92
 
 def _spow(a, p):
     """colour.algebra.spow: sign(a) * |a|^p"""
-    return np.sign(a) * np.abs(a) ** p
+    return np.copysign(np.abs(a) ** p, a)
 
 
 def _sdiv(a, b):
@@ -64,20 +64,41 @@ def _sdiv(a, b):
         return np.nan_to_num(a / b, nan=0, posinf=0, neginf=0)
 
 
+# The conversions below work on channel-first (3, N) arrays, which is much
+# faster than numpy operations on the strided channels of (..., 3) arrays.
+
 def _matvec(m, x):
-    """Multiply each 3-vector in the last axis of `x` by matrix `m`"""
-    x0, x1, x2 = x[..., 0], x[..., 1], x[..., 2]
-    return np.stack([m[0, 0]*x0 + m[0, 1]*x1 + m[0, 2]*x2,
-                     m[1, 0]*x0 + m[1, 1]*x1 + m[1, 2]*x2,
-                     m[2, 0]*x0 + m[2, 1]*x1 + m[2, 2]*x2], axis=-1)
+    """Multiply each column of the (3, N) array `x` by matrix `m`"""
+    return m @ x
+
+
+# The functions on the per-pixel path use in-place operations to avoid
+# allocating large temporaries. They compute the same values as the
+# expressions in their comments, which are the ones colour uses.
+
+def _spow_new(a, p):
+    """_spow(a, p) into a new array"""
+    r = np.abs(a)
+    np.power(r, p, out=r)
+    return np.copysign(r, a, out=r)
 
 
 def _eotf_sRGB(V):
-    return np.where(_SRGB_V_THRESH >= V, V / 12.92, _spow((V + 0.055) / 1.055, 2.4))
+    # np.where(_SRGB_V_THRESH >= V, V / 12.92, _spow((V + 0.055) / 1.055, 2.4))
+    x = V + 0.055
+    x /= 1.055
+    L = _spow_new(x, 2.4)
+    np.divide(V, 12.92, out=L, where=_SRGB_V_THRESH >= V)
+    return L
 
 
 def _eotf_inverse_sRGB(L):
-    return np.where(L <= 0.0031308, L * 12.92, 1.055 * _spow(L, 1 / 2.4) - 0.055)
+    # np.where(L <= 0.0031308, L * 12.92, 1.055 * _spow(L, 1 / 2.4) - 0.055)
+    V = _spow_new(L, 1 / 2.4)
+    V *= 1.055
+    V -= 0.055
+    np.multiply(L, 12.92, out=V, where=L <= 0.0031308)
+    return V
 
 
 def _sRGB_to_XYZ(rgb):
@@ -116,14 +137,35 @@ def _luminance_level_adaptation_factor(L_A):
 
 
 def _cam_compress_forward(RGB, F_L):
-    F_L_RGB = _spow(F_L * np.absolute(RGB) / 100, 0.42)
-    return (400 * np.sign(RGB) * F_L_RGB) / (27.13 + F_L_RGB) + 0.1
+    # F_L_RGB = _spow(F_L * np.absolute(RGB) / 100, 0.42)
+    # (400 * np.sign(RGB) * F_L_RGB) / (27.13 + F_L_RGB) + 0.1
+    F_L_RGB = np.absolute(RGB)
+    F_L_RGB *= F_L
+    F_L_RGB /= 100
+    np.power(F_L_RGB, 0.42, out=F_L_RGB)  # base >= 0, so same as _spow
+    out = np.sign(RGB)
+    out *= 400
+    out *= F_L_RGB
+    F_L_RGB += 27.13
+    out /= F_L_RGB
+    out += 0.1
+    return out
 
 
 def _cam_compress_inverse(RGB, F_L):
+    # d = RGB - 0.1
+    # np.sign(d) * 100 / F_L * _spow((27.13 * abs(d)) / (400 - abs(d)), 1 / 0.42)
     d = RGB - 0.1
     abs_d = np.absolute(d)
-    return np.sign(d) * 100 / F_L * _spow((27.13 * abs_d) / (400 - abs_d), 1 / 0.42)
+    x = abs_d * 27.13
+    np.subtract(400, abs_d, out=abs_d)
+    x /= abs_d
+    p = _spow_new(x, 1 / 0.42)
+    out = np.sign(d, out=d)
+    out *= 100
+    out /= F_L
+    out *= p
+    return out
 
 
 _RGB_W = _M_16 @ _XYZ_W
@@ -134,6 +176,7 @@ _N_BB = _N_CB = 0.725 * _spow(1 / _N, 0.2)
 _Z = 1.48 + np.sqrt(_N)
 _D_RGB = _D * _Y_W / _RGB_W + 1 - _D
 _RGB_AW = _cam_compress_forward(_D_RGB * _RGB_W, _F_L)
+_D_RGB_COL = _D_RGB[:, None]
 _A_W = (2 * _RGB_AW[0] + _RGB_AW[1] + (1 / 20) * _RGB_AW[2] - 0.305) * _N_BB
 _F_L_4 = _spow(_F_L, 0.25)
 _CHROMA_K = _spow(1.64 - 0.29**_N, 0.73)
@@ -145,8 +188,8 @@ _UCS_C1, _UCS_C2 = 0.007, 0.0228
 def _XYZ_to_CAM16UCS(xyz):
     XYZ = xyz * 100
     RGB = _matvec(_M_16, XYZ)
-    RGB_a = _cam_compress_forward(_D_RGB * RGB, _F_L)
-    Ra, Ga, Ba = RGB_a[..., 0], RGB_a[..., 1], RGB_a[..., 2]
+    RGB_a = _cam_compress_forward(_D_RGB_COL * RGB, _F_L)
+    Ra, Ga, Ba = RGB_a[0], RGB_a[1], RGB_a[2]
     a = Ra - 12 * Ga / 11 + Ba / 11
     b = (Ra + Ga - 2 * Ba) / 9
     h = np.degrees(np.arctan2(b, a)) % 360
@@ -160,7 +203,7 @@ def _XYZ_to_CAM16UCS(xyz):
     J_p = ((1 + 100 * _UCS_C1) * J) / (1 + _UCS_C1 * J)
     M_p = (1 / _UCS_C2) * np.log1p(_UCS_C2 * M)
     hr = np.radians(h)
-    return np.stack([J_p, M_p * np.cos(hr), M_p * np.sin(hr)], axis=-1) / 100
+    return np.stack([J_p, M_p * np.cos(hr), M_p * np.sin(hr)], axis=0) / 100
 
 
 def _opponent_colour_dimensions_inverse(P_1, P_2, P_3, h):
@@ -172,18 +215,20 @@ def _opponent_colour_dimensions_inverse(P_1, P_2, P_3, h):
     P_4 = _sdiv(P_1, sin_hr)
     P_5 = _sdiv(P_1, cos_hr)
     n = P_2 * (2 + P_3) * (460 / 1403)
+    # NaN hues fall in neither case and keep a = b = 0, as in colour
     sin_ge_cos = np.abs(sin_hr) >= np.abs(cos_hr)
+    sin_lt_cos = np.abs(sin_hr) < np.abs(cos_hr)
     with np.errstate(divide="ignore", invalid="ignore"):
         b_s = n / (P_4 + (2 + P_3) * (220 / 1403) * cos_hr_sin_hr - (27 / 1403) + P_3 * (6300 / 1403))
         a_c = n / (P_5 + (2 + P_3) * (220 / 1403) - ((27 / 1403) - P_3 * (6300 / 1403)) * sin_hr_cos_hr)
-    a = np.where(sin_ge_cos, b_s * cos_hr_sin_hr, a_c)
-    b = np.where(sin_ge_cos, b_s, a_c * sin_hr_cos_hr)
+    a = np.where(sin_ge_cos, b_s * cos_hr_sin_hr, np.where(sin_lt_cos, a_c, 0))
+    b = np.where(sin_ge_cos, b_s, np.where(sin_lt_cos, a_c * sin_hr_cos_hr, 0))
     return a, b
 
 
 def _CAM16UCS_to_XYZ(jab):
     Jab = jab * 100
-    J_p, a_p, b_p = Jab[..., 0], Jab[..., 1], Jab[..., 2]
+    J_p, a_p, b_p = Jab[0], Jab[1], Jab[2]
     J = -J_p / (_UCS_C1 * J_p - 1 - 100 * _UCS_C1)
     M_p = np.hypot(a_p, b_p)
     h = np.degrees(np.arctan2(b_p, a_p)) % 360
@@ -202,8 +247,8 @@ def _CAM16UCS_to_XYZ(jab):
     b = b * t_nonzero
     RGB_a = np.stack([(460 * P_2 + 451 * a + 288 * b) / 1403,
                       (460 * P_2 - 891 * a - 261 * b) / 1403,
-                      (460 * P_2 - 220 * a - 6300 * b) / 1403], axis=-1)
-    RGB = _cam_compress_inverse(RGB_a, _F_L) / _D_RGB
+                      (460 * P_2 - 220 * a - 6300 * b) / 1403], axis=0)
+    RGB = _cam_compress_inverse(RGB_a, _F_L) / _D_RGB_COL
     return _matvec(_M_16_INV, RGB) / 100
 
 
@@ -225,30 +270,30 @@ _M_JZ_IZAZBZ_TO_LMS_P = np.linalg.inv(_M_JZ_LMS_P_TO_IZAZBZ)
 
 
 def _XYZ_to_Jzazbz(xyz):
-    X, Y, Z = xyz[..., 0], xyz[..., 1], xyz[..., 2]
+    X, Y, Z = xyz[0], xyz[1], xyz[2]
     X_p = _JZ_B * X - (_JZ_B - 1) * Z
     Y_p = _JZ_G * Y - (_JZ_G - 1) * X
-    LMS = _matvec(_M_JZ_XYZ_TO_LMS, np.stack([X_p, Y_p, Z], axis=-1))
+    LMS = _matvec(_M_JZ_XYZ_TO_LMS, np.stack([X_p, Y_p, Z], axis=0))
     Y_pq = _spow(LMS / 10000, _PQ_M1)
     LMS_p = _spow((_PQ_C1 + _PQ_C2 * Y_pq) / (_PQ_C3 * Y_pq + 1), _PQ_M2)
     Izazbz = _matvec(_M_JZ_LMS_P_TO_IZAZBZ, LMS_p)
-    I_z = Izazbz[..., 0]
+    I_z = Izazbz[0]
     J_z = ((1 + _JZ_D) * I_z) / (1 + _JZ_D * I_z) - _JZ_D0
-    return np.stack([J_z, Izazbz[..., 1], Izazbz[..., 2]], axis=-1)
+    return np.stack([J_z, Izazbz[1], Izazbz[2]], axis=0)
 
 
 def _Jzazbz_to_XYZ(jzazbz):
-    J_z = jzazbz[..., 0]
+    J_z = jzazbz[0]
     I_z = (J_z + _JZ_D0) / (1 + _JZ_D - _JZ_D * (J_z + _JZ_D0))
-    LMS_p = _matvec(_M_JZ_IZAZBZ_TO_LMS_P, np.stack([I_z, jzazbz[..., 1], jzazbz[..., 2]], axis=-1))
+    LMS_p = _matvec(_M_JZ_IZAZBZ_TO_LMS_P, np.stack([I_z, jzazbz[1], jzazbz[2]], axis=0))
     V_p = _spow(LMS_p, 1 / _PQ_M2)
     n = np.maximum(0, V_p - _PQ_C1)
     LMS = 10000 * _spow(n / (_PQ_C2 - _PQ_C3 * V_p), 1 / _PQ_M1)
     XYZ_p = _matvec(_M_JZ_LMS_TO_XYZ, LMS)
-    X_p, Y_p, Z_p = XYZ_p[..., 0], XYZ_p[..., 1], XYZ_p[..., 2]
+    X_p, Y_p, Z_p = XYZ_p[0], XYZ_p[1], XYZ_p[2]
     X = (X_p + (_JZ_B - 1) * Z_p) / _JZ_B
     Y = (Y_p + (_JZ_G - 1) * X) / _JZ_G
-    return np.stack([X, Y, Z_p], axis=-1)
+    return np.stack([X, Y, Z_p], axis=0)
 
 
 # Hunter Lab, D65 #
@@ -261,24 +306,24 @@ def _XYZ_to_Hunter_Lab(xyz):
     XYZ = xyz * 100
     X_n, Y_n, Z_n = _HUNTER_XYZ_N
     K_a, K_b = _HUNTER_K_AB
-    Y_Y_n = XYZ[..., 1] / Y_n
+    Y_Y_n = XYZ[1] / Y_n
     sqrt_Y_Y_n = np.sqrt(Y_Y_n)
     with np.errstate(divide="ignore", invalid="ignore"):
-        a = K_a * ((XYZ[..., 0] / X_n - Y_Y_n) / sqrt_Y_Y_n)
-        b = K_b * ((Y_Y_n - XYZ[..., 2] / Z_n) / sqrt_Y_Y_n)
-    return np.stack([100 * sqrt_Y_Y_n, a, b], axis=-1) / 100
+        a = K_a * ((XYZ[0] / X_n - Y_Y_n) / sqrt_Y_Y_n)
+        b = K_b * ((Y_Y_n - XYZ[2] / Z_n) / sqrt_Y_Y_n)
+    return np.stack([100 * sqrt_Y_Y_n, a, b], axis=0) / 100
 
 
 def _Hunter_Lab_to_XYZ(lab):
     Lab = lab * 100
     X_n, Y_n, Z_n = _HUNTER_XYZ_N
     K_a, K_b = _HUNTER_K_AB
-    L_100 = Lab[..., 0] / 100
+    L_100 = Lab[0] / 100
     L_100_2 = L_100**2
     Y = L_100_2 * Y_n
-    X = ((Lab[..., 1] / K_a) * L_100 + L_100_2) * X_n
-    Z = -((Lab[..., 2] / K_b) * L_100 - L_100_2) * Z_n
-    return np.stack([X, Y, Z], axis=-1) / 100
+    X = ((Lab[1] / K_a) * L_100 + L_100_2) * X_n
+    Z = -((Lab[2] / K_b) * L_100 - L_100_2) * Z_n
+    return np.stack([X, Y, Z], axis=0) / 100
 
 
 # Oklab #
@@ -309,7 +354,8 @@ _M_YC1C2_TO_RGB = np.linalg.inv(_M_RGB_TO_YC1C2)
 
 def _RGB_to_IHLS(RGB):
     R, G, B = RGB[..., 0], RGB[..., 1], RGB[..., 2]
-    YC = _matvec(_M_RGB_TO_YC1C2, RGB)
+    # np.matmul as in colour: hue jumps where C_1 is exactly 0, so the rounding has to match
+    YC = np.matmul(_M_RGB_TO_YC1C2, RGB[..., None]).squeeze(-1)
     Y, C_1, C_2 = YC[..., 0], YC[..., 1], YC[..., 2]
     C = np.hypot(C_1, C_2)
     C_1_C = _sdiv(C_1, C)
@@ -322,14 +368,14 @@ def _RGB_to_IHLS(RGB):
 
 
 def _IHLS_to_RGB(HYS):
-    H, Y, S = HYS[..., 0], HYS[..., 1], HYS[..., 2]
+    H, Y, S = HYS[0], HYS[1], HYS[2]
     pi_3 = np.pi / 3
     k = np.floor(H / pi_3)
     H_s = H - k * pi_3
     C = (np.sqrt(3) * S) / (2 * np.sin(2 * pi_3 - H_s))
     C_1 = C * np.cos(H)
     C_2 = -C * np.sin(H)
-    return _matvec(_M_YC1C2_TO_RGB, np.stack([Y, C_1, C_2], axis=-1))
+    return _matvec(_M_YC1C2_TO_RGB, np.stack([Y, C_1, C_2], axis=0))
 
 
 # Conversion graph: every space goes through CIE XYZ, as in colour.convert #
@@ -352,12 +398,12 @@ _FROM_XYZ = {
     "jzazbz": _XYZ_to_Jzazbz,
     "hunter lab": _XYZ_to_Hunter_Lab,
     "oklab": _XYZ_to_Oklab,
-    "ihls": lambda x: _RGB_to_IHLS(_XYZ_to_linRGB(x)),
+    "ihls": lambda x: _RGB_to_IHLS(_XYZ_to_linRGB(x).T).T,
 }
 
 # Shorter paths in colour's graph that do not go through CIE XYZ
 _DIRECT = {
-    ("rgb", "ihls"): _RGB_to_IHLS,
+    ("rgb", "ihls"): lambda x: _RGB_to_IHLS(x.T).T,
     ("ihls", "rgb"): _IHLS_to_RGB,
 }
 
@@ -387,15 +433,19 @@ def convert(a, source, target):
         if name not in _TO_XYZ:
             raise ValueError(f'Unsupported colour space "{name}", must be one of {SUPPORTED_SPACES}')
 
-    a = np.array(a, dtype=np.float64)
+    a = np.asarray(a, dtype=np.float64)
     if src == dst:
-        return a
+        return a.copy()
 
+    shape = a.shape
+    x = np.ascontiguousarray(a.reshape(-1, 3).T)
     direct = _DIRECT.get((src, dst))
     if direct is not None:
-        return direct(a)
+        y = direct(x)
+    else:
+        y = _FROM_XYZ[dst](_TO_XYZ[src](x))
 
-    return _FROM_XYZ[dst](_TO_XYZ[src](a))
+    return np.ascontiguousarray(y.T).reshape(shape)
 
 
 def Jab_to_JCh(Jab):
