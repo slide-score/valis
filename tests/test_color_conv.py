@@ -160,6 +160,17 @@ def test_real_thumbnails():
         assert d <= 1e-12
 
 
+@pytest.mark.parametrize("cspace", ["CAM16UCS", "JzAzBz", "Hunter Lab", "Oklab", "IHLS"])
+def test_bit_identical_on_8bit_colours(cspace):
+    """On 8-bit sRGB colours (+ eps, as the callers pass) the results are bit-identical,
+    so thresholds and clustering downstream make exactly the same decisions."""
+    rgb = np.stack(np.meshgrid(*[np.arange(256)] * 3, indexing="ij"), -1).reshape(-1, 3)[::7] / 255 + EPS
+    fwd = color_conv.convert(rgb, "sRGB", cspace)
+    fwd_ref = _colour_convert(rgb, "sRGB", cspace)
+    assert np.array_equal(fwd, fwd_ref)
+    assert np.array_equal(color_conv.convert(fwd_ref + EPS, cspace, "sRGB"), _colour_convert(fwd_ref + EPS, cspace, "sRGB"))
+
+
 def test_unsupported_space():
     with pytest.raises(ValueError):
         color_conv.convert(np.zeros(3), "sRGB", "CIE Luv")

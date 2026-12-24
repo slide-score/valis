@@ -16,9 +16,9 @@ that VALIS used. It reproduces colour-science 0.4.6 for these calls:
 * the '1' domain-range scale, so sRGB and CIE XYZ are in 0-1, and CAM16-UCS
   J' is in 0-1 (colour's 0-100 values divided by 100);
 * sRGB is decoded and encoded with the piecewise sRGB EOTF, using the
-  IEC 61966-2-1 RGB <-> XYZ matrices. colour also applies a CAT02 adaptation
-  from the sRGB whitepoint to the D65 illuminant, which are the same, so that
-  step is the identity matrix up to ~1e-16 and is left out here;
+  IEC 61966-2-1 RGB <-> XYZ matrices, followed by colour's CAT02 adaptation
+  between the sRGB whitepoint and the D65 illuminant. Those are the same, so
+  that matrix is the identity up to ~1e-16, but it is applied to match colour;
 * CAM16 viewing conditions: whitepoint D65 (CIE 1931 2 degree), L_A = 64 / pi * 0.2
   cd/m^2, Y_b = 20, "Average" surround (F=1, c=0.69, N_c=1), illuminant not
   discounted. CAM16-UCS uses the Li et al. (2017) CAM02-UCS coefficients
@@ -51,6 +51,10 @@ _M_XYZ_TO_RGB = np.array([[3.2406, -1.5372, -0.4986],
                           [-0.9689, 1.8758, 0.0415],
                           [0.0557, -0.204, 1.057]])
 _SRGB_V_THRESH = 0.0031308 * 12.92
+# colour's CAT02 matrix from the sRGB whitepoint to the D65 illuminant (same in both directions)
+_M_CAT = np.array([[0.9999999999999999, -1.43982048506075e-16, 0.0],
+                   [4.0576266305270003e-17, 1.0000000000000002, 0.0],
+                   [-1.3010426069826053e-18, 0.0, 1.0]])
 
 
 def _spow(a, p):
@@ -68,8 +72,27 @@ def _sdiv(a, b):
 # faster than numpy operations on the strided channels of (..., 3) arrays.
 
 def _matvec(m, x):
-    """Multiply each column of the (3, N) array `x` by matrix `m`"""
-    return m @ x
+    """Multiply each column of the (3, N) array `x` by matrix `m`
+
+    Sums the products in the same order as np.matmul does for colour's
+    (..., 3, 3) @ (..., 3, 1) products, i.e. (m0 x0 + m2 x2) + m1 x1, so the
+    results are bit-identical.
+    """
+    out = np.empty_like(x)
+    tmp = np.empty_like(x[0])
+    for i in range(3):
+        o = out[i]
+        np.multiply(m[i, 0], x[0], out=o)
+        np.multiply(m[i, 2], x[2], out=tmp)
+        o += tmp
+        np.multiply(m[i, 1], x[1], out=tmp)
+        o += tmp
+    return out
+
+
+def _matvec1(m, v):
+    """colour.algebra.vecmul for a single vector"""
+    return np.matmul(m, np.asarray(v, dtype=np.float64)[..., None]).squeeze(-1)
 
 
 # The functions on the per-pixel path use in-place operations to avoid
@@ -101,20 +124,20 @@ def _eotf_inverse_sRGB(L):
     return V
 
 
-def _sRGB_to_XYZ(rgb):
-    return _matvec(_M_RGB_TO_XYZ, _eotf_sRGB(rgb))
-
-
-def _XYZ_to_sRGB(xyz):
-    return _eotf_inverse_sRGB(_matvec(_M_XYZ_TO_RGB, xyz))
-
-
 def _linRGB_to_XYZ(rgb):
-    return _matvec(_M_RGB_TO_XYZ, rgb)
+    return _matvec(_M_CAT, _matvec(_M_RGB_TO_XYZ, rgb))
 
 
 def _XYZ_to_linRGB(xyz):
-    return _matvec(_M_XYZ_TO_RGB, xyz)
+    return _matvec(_M_XYZ_TO_RGB, _matvec(_M_CAT, xyz))
+
+
+def _sRGB_to_XYZ(rgb):
+    return _linRGB_to_XYZ(_eotf_sRGB(rgb))
+
+
+def _XYZ_to_sRGB(xyz):
+    return _eotf_inverse_sRGB(_XYZ_to_linRGB(xyz))
 
 
 # CAM16 with colour.convert's default sRGB viewing conditions #
@@ -123,10 +146,11 @@ _M_16 = np.array([[0.401288, 0.650173, -0.051461],
                   [-0.002079, 0.048952, 0.953127]])
 _M_16_INV = np.linalg.inv(_M_16)
 
+# Constants are computed with numpy scalars, as in colour, so they are bit-identical
 _XYZ_W = np.array([0.9504559270516715, 1.0, 1.0890577507598784]) * 100
 _Y_W = _XYZ_W[1]
-_L_A = 64 / np.pi * 0.2
-_Y_B = 20.0
+_L_A = np.float64(64 / np.pi * 0.2)
+_Y_B = np.float64(20)
 _F, _C, _N_C = 1.0, 0.69, 1.0
 
 
@@ -168,10 +192,10 @@ def _cam_compress_inverse(RGB, F_L):
     return out
 
 
-_RGB_W = _M_16 @ _XYZ_W
-_D = float(np.clip(_F * (1 - (1 / 3.6) * np.exp((-_L_A - 42) / 92)), 0, 1))
+_RGB_W = _matvec1(_M_16, _XYZ_W)
+_D = np.clip(_F * (1 - (1 / 3.6) * np.exp((-_L_A - 42) / 92)), 0, 1)
 _N = _Y_B / _Y_W
-_F_L = float(_luminance_level_adaptation_factor(_L_A))
+_F_L = _luminance_level_adaptation_factor(_L_A)
 _N_BB = _N_CB = 0.725 * _spow(1 / _N, 0.2)
 _Z = 1.48 + np.sqrt(_N)
 _D_RGB = _D * _Y_W / _RGB_W + 1 - _D
@@ -180,6 +204,10 @@ _D_RGB_COL = _D_RGB[:, None]
 _A_W = (2 * _RGB_AW[0] + _RGB_AW[1] + (1 / 20) * _RGB_AW[2] - 0.305) * _N_BB
 _F_L_4 = _spow(_F_L, 0.25)
 _CHROMA_K = _spow(1.64 - 0.29**_N, 0.73)
+
+_M_POST_ADAPTATION = np.array([[460, 451, 288],
+                               [460, -891, -261],
+                               [460, -220, -6300]], dtype=np.float64)
 
 # CAM16-UCS (Li et al. 2017), "CAM02-UCS" coefficients #
 _UCS_C1, _UCS_C2 = 0.007, 0.0228
@@ -199,6 +227,10 @@ def _XYZ_to_CAM16UCS(xyz):
     t = ((50000 / 13) * _N_C * _N_CB) * _sdiv(e_t * _spow(a**2 + b**2, 0.5), Ra + Ga + 21 * Ba / 20)
     C = _spow(t, 0.9) * _spow(J / 100, 0.5) * _CHROMA_K
     M = C * _F_L_4
+    # XYZ_to_CAM16 returns J / 100, M / 100, h / 360, which JMh_CAM16_to_UCS_Li2017 scales back
+    J = J / 100 * 100
+    M = M / 100 * 100
+    h = h / 360 * 360
 
     J_p = ((1 + 100 * _UCS_C1) * J) / (1 + _UCS_C1 * J)
     M_p = (1 / _UCS_C2) * np.log1p(_UCS_C2 * M)
@@ -233,6 +265,10 @@ def _CAM16UCS_to_XYZ(jab):
     M_p = np.hypot(a_p, b_p)
     h = np.degrees(np.arctan2(b_p, a_p)) % 360
     M = np.expm1(M_p / (1 / _UCS_C2)) / _UCS_C2
+    # UCS_Li2017_to_JMh_CAM16 returns J / 100, M / 100, h / 360, which CAM16_to_XYZ scales back
+    J = J / 100 * 100
+    M = M / 100 * 100
+    h = h / 360 * 360
 
     C = M / _F_L_4
     t = _spow(C / (np.sqrt(np.maximum(J, _EPSILON) / 100) * _CHROMA_K), 1 / 0.9)
@@ -245,9 +281,7 @@ def _CAM16UCS_to_XYZ(jab):
     t_nonzero = np.where(t == 0, 0, 1)
     a = a * t_nonzero
     b = b * t_nonzero
-    RGB_a = np.stack([(460 * P_2 + 451 * a + 288 * b) / 1403,
-                      (460 * P_2 - 891 * a - 261 * b) / 1403,
-                      (460 * P_2 - 220 * a - 6300 * b) / 1403], axis=0)
+    RGB_a = _matvec(_M_POST_ADAPTATION, np.stack([P_2, a, b], axis=0)) / 1403
     RGB = _cam_compress_inverse(RGB_a, _F_L) / _D_RGB_COL
     return _matvec(_M_16_INV, RGB) / 100
 
