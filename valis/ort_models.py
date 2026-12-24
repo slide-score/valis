@@ -19,6 +19,12 @@ VALIS_ORT_PROVIDERS
 VALIS_ORT_THREADS
     Intra-op threads per session. Default: the CPUs available to the process, divided
     between the jobs running concurrently (see `thread_budget`).
+VALIS_ORT_SPINNING
+    1 lets idle onnxruntime worker threads spin. Default 0: spinning made LightGlue several
+    times slower when other work competed for the CPUs.
+VALIS_ORT_ARENA
+    "shared" (default): one memory arena shared by all sessions; "session": one arena per
+    session (keeps much more memory); "off": no arena (about 2x slower LightGlue on CPU).
 
 Sessions are created on first use and cached per process (and per thread count).
 `InferenceSession.run` is thread safe, so worker threads share them.

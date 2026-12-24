@@ -94,6 +94,26 @@ The defaults used by VALIS work well, but VALIS also provides optional classes t
 
 To install SimpleElastix, you should probably uninstall the current version of SimpleITK in your environment, and then install SimpleElastix as described in the `SimpleElastix docs <https://simpleelastix.readthedocs.io/GettingStarted.html>`_.
 
+Feature models (ONNX) and PyTorch (optional)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The default feature detector (DISK) and matcher (LightGlue) run on `onnxruntime <https://onnxruntime.ai>`_, using kornia's pretrained weights exported to ONNX. The models are read from the directory in the :code:`VALIS_MODEL_DIR` environment variable (default :code:`~/.cache/valis/models`). They can be created with PyTorch installed:
+
+.. code-block:: bash
+
+    $ pip install "valis-wsi[torch]" onnx
+    $ python tools/export_onnx.py --out ~/.cache/valis/models
+
+On a server with an NVIDIA GPU, replace :code:`onnxruntime` with :code:`onnxruntime-gpu` (both provide the :code:`onnxruntime` module and must not be installed together), and check that :code:`python -c "import onnxruntime; print(onnxruntime.get_available_providers())"` lists :code:`CUDAExecutionProvider`. Repeat this after upgrading valis, since that reinstalls :code:`onnxruntime`:
+
+.. code-block:: bash
+
+    $ pip uninstall -y onnxruntime && pip install onnxruntime-gpu
+
+:code:`VALIS_ORT_PROVIDERS` (e.g. :code:`CPUExecutionProvider`) overrides the providers, and :code:`VALIS_ORT_THREADS` the number of threads per model.
+
+PyTorch, torchvision and kornia are only needed for the optional :code:`SuperPointFD`, :code:`SuperGlueMatcher`, :code:`DeDoDeFD`, :code:`RAFTWarper`, and :code:`backend="torch"` of :code:`DiskFD` / :code:`LightGlueMatcher`. Install them with :code:`pip install "valis-wsi[torch]"`.
+
 From source
 ============
 One will need to install and use `Poetry <https://python-poetry.org/>`_ to install VALIS from the source code. As Poetry only installs the Python dependencies, one will also need to follow the steps above to install the JDK, Maven, libvips, and openslide. Note that the poetry lock file is included in the repository, which can be deleted before installation if so desired.
