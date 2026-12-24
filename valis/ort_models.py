@@ -33,6 +33,8 @@ import numpy as np
 MODEL_DIR_ENV = "VALIS_MODEL_DIR"
 PROVIDERS_ENV = "VALIS_ORT_PROVIDERS"
 THREADS_ENV = "VALIS_ORT_THREADS"
+SPINNING_ENV = "VALIS_ORT_SPINNING"
+ARENA_ENV = "VALIS_ORT_ARENA"
 
 DISK_MODEL = "disk_depth.onnx"
 LIGHTGLUE_DIR = "lightglue_{}"
@@ -98,6 +100,13 @@ def get_providers():
     return [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in available]
 
 
+def _env_flag(name, default):
+    v = os.environ.get(name)
+    if v is None or v == "":
+        return default
+    return v.strip().lower() not in ("0", "false", "no", "off")
+
+
 def _n_cpus():
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
@@ -146,7 +155,11 @@ def get_session(rel_path):
                 so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
                 so.intra_op_num_threads = n_threads
                 so.inter_op_num_threads = 1
-                if n_threads < _n_cpus():
+                # Shapes change with every image / keypoint count: the memory arena and memory
+                # patterns would keep growing and caching buffers for each new shape
+                so.enable_cpu_mem_arena = _env_flag(ARENA_ENV, False)
+                so.enable_mem_pattern = False
+                if not _env_flag(SPINNING_ENV, n_threads >= _n_cpus()):
                     # Several sessions run concurrently; spinning threads would steal CPU from each other
                     so.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 so.log_severity_level = 3
