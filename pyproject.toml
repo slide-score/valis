@@ -18,6 +18,7 @@ dependencies = [
     "opencv-contrib-python-headless==4.9.0.80",
     "pandas>=2.0.0",
     "pillow>=10.3.0",
+    "requests>=2.28.0,<3.0.0",
     "scikit-learn<2.0.0,>=1.2.0",
     "scipy<2.0.0,>=1.10.0",
     "threadpoolctl<4.0.0,>=3.7.0",
