@@ -100,9 +100,15 @@ ENV PATH="${WKDIR}/.venv/bin:$PATH"
 # Install bioformats.jar in valis
 RUN wget https://downloads.openmicroscopy.org/bio-formats/${BF_VERSION}/artifacts/bioformats_package.jar -P valis
 
-# Download pytorch model weights
+# Download pytorch model weights (the image includes the optional torch models)
+RUN uv pip install ".[torch]" onnx
 COPY ./docker/docker_download_weights.py docker_download_weights.py
 RUN python3 docker_download_weights.py
+
+# Export DISK and LightGlue to ONNX; valis runs them with onnxruntime by default
+COPY tools/export_onnx.py tools/export_onnx.py
+ENV VALIS_MODEL_DIR=/usr/local/share/valis/models
+RUN python3 tools/export_onnx.py --out ${VALIS_MODEL_DIR}
 
 # Clean up
 RUN apt-get remove -y wget build-essential ninja-build && \
