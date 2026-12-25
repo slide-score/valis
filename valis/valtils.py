@@ -1,5 +1,3 @@
-import torch
-import kornia
 
 import re
 import os

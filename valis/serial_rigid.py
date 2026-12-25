@@ -1,10 +1,9 @@
 """Classes and functions to perform serial rigid registration of a set of images
 """
 
-import torch
-import kornia
 import numpy as np
 import os
+import sys
 import pickle
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
@@ -27,6 +26,7 @@ from . import slide_tools
 from .feature_detectors import VggFD
 from .feature_matcher import Matcher, convert_distance_to_similarity, GMS_NAME
 from . import feature_matcher
+from . import ort_models
 from . import valtils
 
 
@@ -63,26 +63,34 @@ def _thread_map(fxn, items, n_workers):
 
 
 class _torch_thread_budget(object):
-    """Context manager that splits torch's intra-op threads between `n_jobs` concurrent jobs,
-    so that running several torch models in parallel threads does not oversubscribe the CPU.
-    Yields the number of worker threads to use. Restores the previous setting on exit.
+    """Context manager that splits the intra-op threads of torch and onnxruntime between
+    `n_jobs` concurrent jobs, so that running several models in parallel threads does not
+    oversubscribe the CPU. Yields the number of worker threads to use. Restores the previous
+    setting on exit. torch is only touched if it has already been imported.
     """
 
     def __init__(self, n_jobs):
         self.n_jobs = max(1, int(n_jobs))
 
     def __enter__(self):
-        self.prev_threads = torch.get_num_threads()
         n_cpu = max(1, valtils.get_ncpus_available())
         n_workers = self.n_jobs if RIGID_N_WORKERS is None else max(1, RIGID_N_WORKERS)
         n_workers = max(1, min(n_workers, self.n_jobs, n_cpu))
-        if n_workers > 1:
-            torch.set_num_threads(max(1, self.prev_threads // n_workers))
+        self._torch = sys.modules.get("torch")
+        if self._torch is not None:
+            self.prev_threads = self._torch.get_num_threads()
+            if n_workers > 1:
+                self._torch.set_num_threads(max(1, self.prev_threads // n_workers))
+
+        self._ort_budget = ort_models.thread_budget(n_workers)
+        self._ort_budget.__enter__()
 
         return n_workers
 
     def __exit__(self, *args):
-        torch.set_num_threads(self.prev_threads)
+        self._ort_budget.__exit__(*args)
+        if self._torch is not None:
+            self._torch.set_num_threads(self.prev_threads)
         return False
 
 

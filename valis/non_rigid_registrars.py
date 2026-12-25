@@ -1,9 +1,5 @@
 """Perform non-rigid registration
 """
-import torch
-import kornia
-from torchvision.models.optical_flow import raft_large, Raft_Large_Weights
-import torchvision.transforms as tv_transforms
 
 import os
 import pathlib
@@ -21,6 +17,11 @@ from . import viz
 from . import warp_tools
 from . import preprocessing
 from . import valtils
+from ._optional import LazyModule
+# Optional (pip install "valis-wsi[torch]"), only used by RAFTWarper
+torch = LazyModule("torch", "RAFTWarper")
+tv_optical_flow = LazyModule("torchvision.models.optical_flow", "RAFTWarper")
+tv_transforms = LazyModule("torchvision.transforms", "RAFTWarper")
 
 NR_CLS_KEY = "non_rigid_registrar_cls"
 NR_PROCESSING_KW_KEY = "processer_kwargs"
@@ -1196,13 +1197,14 @@ class RAFTWarper(NonRigidRegistrar):
     Dense optical flow fields may not be diffeomorphic, and so
     this class provides options to smooth displacement fields.
     """
-    def __init__(self, weights=Raft_Large_Weights.DEFAULT, transform_method="pad", device=None, rgb=True, quant_img=True, *args, **kwargs):
+    def __init__(self, weights=None, transform_method="pad", device=None, rgb=True, quant_img=True, *args, **kwargs):
         """
         Parameters
         ----------
         weights : str
             Weights to use. See `torchvision.models.optical_flow.Raft_Large_Weights`
-            for options.
+            for options. Default: `Raft_Large_Weights.DEFAULT`. Requires the optional
+            dependencies torch and torchvision (``pip install "valis-wsi[torch]"``).
 
         transform_method : str
             How to transform the image so that it's dimensions are divisible by 8.
@@ -1213,6 +1215,8 @@ class RAFTWarper(NonRigidRegistrar):
 
         super().__init__(rgb=rgb)
 
+        if weights is None:
+            weights = tv_optical_flow.Raft_Large_Weights.DEFAULT
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         self.device = device
@@ -1220,7 +1224,7 @@ class RAFTWarper(NonRigidRegistrar):
         self.quant_img = quant_img
         self.weights = weights
         self.transform_method = transform_method
-        self.model = raft_large(weights=self.weights, progress=False).to(self.device)
+        self.model = tv_optical_flow.raft_large(weights=self.weights, progress=False).to(self.device)
         self.model.eval()
 
     def prep_img_for_raft(self, img, dim_div=8, method="pad"):

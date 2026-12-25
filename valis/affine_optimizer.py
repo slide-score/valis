@@ -10,8 +10,6 @@ It's not recommended that the other subclasses be used, but they are kept
 to provide examples on how to subclass AffineOptimizer.
 """
 
-import torch
-import kornia
 
 from scipy import ndimage, optimize
 import numpy as np

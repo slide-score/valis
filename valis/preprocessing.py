@@ -1,8 +1,6 @@
 """
 Collection of pre-processing methods for aligning images
 """
-import torch
-import kornia
 
 from scipy.interpolate import Akima1DInterpolator
 from skimage import exposure, filters, measure, morphology, restoration, util
@@ -23,11 +21,11 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 import shapely
 from shapely import ops
-import einops
 
 from . import slide_io
 from . import warp_tools
 from . import valtils
+from ._optional import require_torch
 
 # Colour conversions, see valis.color_conv
 colour_convert = valtils.colour_convert
@@ -2637,9 +2635,51 @@ def norm_img_stats(img, target_stats, mask=None):
     return normed_img
 
 
+def img_to_array(img, return_rgb=True):
+    """
+    Convert an image to a float (B, C, H, W) numpy array, the input format of
+    DISK and other kornia models
+
+    Parameters
+    ----------
+    img: np.ndarray
+        Image to be converted. Expected to have shape (H, W, C) for RGB
+        or (H, W) for single channel
+
+    return_rgb: bool
+        Whether or not to convert greyscale image to RGB
+
+    Returns
+    --------
+    arr: np.ndarray
+        Image with shape (B, C, H, W)
+
+    """
+
+    # Convert to float
+    if np.issubdtype(img.dtype, np.integer):
+        float_img = exposure.rescale_intensity(img, out_range=np.float32)
+    elif img.max() > 1:
+        float_img = img/img.max()
+    else:
+        float_img = img
+
+    # Rearrange to C H W
+    if float_img.ndim == 2:
+        # Single channel image
+        if return_rgb:
+            float_img = np.stack(3*[float_img])
+    else:
+        # Rearrange multichannel
+        float_img = np.transpose(float_img, (2, 0, 1))
+
+    # Add batch dimension
+    return np.ascontiguousarray(float_img[None])
+
+
 def img_to_tensor(img, return_rgb=True):
     """
-    Convert numpy array to pytorch.Tensor
+    Convert numpy array to pytorch.Tensor. Requires PyTorch (``valis-wsi[torch]``).
 
     Parameters
     ----------
@@ -2655,34 +2695,9 @@ def img_to_tensor(img, return_rgb=True):
     t_img: torch.Tensor
         Pytorch tensor of image, with shape (B, C, H, W)
 
-
-
     """
-
-    # Convert to float
-    if np.issubdtype(img.dtype, np.integer):
-        float_img = exposure.rescale_intensity(img, out_range=np.float32)
-    elif img.max() > 1:
-        float_img = img/img.max()
-    else:
-        float_img = img
-
-    # Rearrange to C H W
-    tensor_img = torch.from_numpy(float_img)
-    if tensor_img.ndim == 2:
-        # Single channel image
-        if return_rgb:
-            tensor_img = torch.stack(3*[tensor_img])
-        else:
-            tensor_img.unsqueeze(0)
-    else:
-        # Rearrange multichannel
-        tensor_img = einops.rearrange(tensor_img, "h w c -> c h w")
-
-    # Add batch dimension
-    tensor_img = tensor_img.unsqueeze(0)
-
-    return tensor_img
+    torch = require_torch("img_to_tensor")
+    return torch.from_numpy(img_to_array(img, return_rgb=return_rgb))
 
 
 

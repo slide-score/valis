@@ -1,8 +1,6 @@
 """Methods and classes to read and write slides in the .ome.tiff format
 
 """
-import torch
-import kornia
 
 import os
 from skimage import io, transform
