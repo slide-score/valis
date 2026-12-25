@@ -46,9 +46,9 @@ DENOISE_MSG, FEATURE_MSG, MATCHING_MSG, TRANSFORM_MSG, FINALIZING_MSG, OPTIMIZIN
 DEFAULT_MIN_REMATCH_MATCHES = 50
 # Processed images all have about the same size, so the scale between neighbours should be
 # near 1. A scale outside [1/MAX_REMATCH_SCALE, MAX_REMATCH_SCALE] comes from bad sorting
-# matches; warping with it can create an enormous image (e.g. 107710 x 79871 px from scale
-# 0.005), so the moving image is then matched without pre-rotation.
-MAX_REMATCH_SCALE = 4.0
+# matches; warping with it can create an enormous image (107710 x 79871 px from scale 0.005;
+# 2400 x 2650 px from scale 0.27, too big for DISK), so the image is matched without pre-rotation.
+MAX_REMATCH_SCALE = 2.0
 
 # Max number of threads used to run independent feature detection / matching jobs
 # (e.g. one per image or image pair) concurrently. None = one per job, capped by the
