@@ -22,6 +22,11 @@ Files written to ``--out``::
                                  stacked, selected by an input) + argmax for mutual matching.
     manifest.json                versions and sha256 of every file
 
+Attention is exported as onnxruntime's fused ``com.microsoft.MultiHeadAttention`` op
+(``--attention mha``, default), which runs a memory-efficient (flash) attention kernel on
+CPU: on 3000-keypoint images it was ~1.5x faster than standard ONNX ops (``--attention
+sdpa``) and does not materialize the (heads, N, M) attention matrices.
+
 Why LightGlue is split per layer: kornia's LightGlue stops early when enough points are
 confident ("adaptive depth", depth_confidence=0.95) and on CPU prunes confidently
 unmatchable points after every layer ("adaptive width", width_confidence=0.99). Both are
@@ -42,6 +47,7 @@ from torch import nn
 
 import kornia
 from kornia.feature import DISK, LightGlueMatcher
+from kornia.feature.lightglue import apply_cached_rotary_emb
 
 OPSET = 17
 
@@ -67,16 +73,56 @@ class Encode(nn.Module):
         return self.input_proj(desc), self.posenc(kpts)
 
 
-def cross_block_sdpa(block, x0, x1):
+# How attention is exported: "mha" = onnxruntime's fused com.microsoft.MultiHeadAttention
+# (memory-efficient flash attention on CPU, no (N x N) matrices); "sdpa" = standard ONNX ops
+# (MatMul / Softmax / MatMul), which materialize the attention matrices.
+ATTENTION = "mha"
+
+
+class _MultiHeadAttention(torch.autograd.Function):
+    """softmax(q k^T / sqrt(d)) v on (B, N, heads * d) inputs, exported as
+    com.microsoft.MultiHeadAttention"""
+
+    @staticmethod
+    def forward(ctx, q, k, v, num_heads):
+        q, k, v = (t.unflatten(-1, (num_heads, -1)).transpose(1, 2) for t in (q, k, v))
+        return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(start_dim=-2)
+
+    @staticmethod
+    def symbolic(g, q, k, v, num_heads):
+        out = g.op("com.microsoft::MultiHeadAttention", q, k, v, num_heads_i=num_heads)
+        out.setType(q.type())
+        return out
+
+
+def attention(q, k, v, heads):
+    """Scaled dot product attention of (B, heads, N, d) tensors. Returns (B, N, heads * d)"""
+    if ATTENTION == "mha":
+        q, k, v = (t.transpose(1, 2).flatten(start_dim=-2) for t in (q, k, v))
+        return _MultiHeadAttention.apply(q, k, v, heads)
+    return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(start_dim=-2)
+
+
+def self_block(block, x, encoding):
+    """kornia's SelfBlock without a mask (on CPU kornia uses scaled_dot_product_attention)"""
+    qkv = block.Wqkv(x)
+    qkv = qkv.unflatten(-1, (block.num_heads, -1, 3)).transpose(1, 2)
+    q, k, v = qkv[..., 0], qkv[..., 1], qkv[..., 2]
+    q = apply_cached_rotary_emb(encoding, q)
+    k = apply_cached_rotary_emb(encoding, k)
+    message = block.out_proj(attention(q, k, v, block.num_heads))
+    return x + block.ffn(torch.cat([x, message], -1))
+
+
+def cross_block(block, x0, x1):
     """kornia's CrossBlock without a mask, with the attention written as two
     scaled-dot-product attentions (what valis' `_SDPACrossBlock` ran on CPU). Mathematically
     the same as kornia's einsum formulation."""
     qk0, qk1 = block.to_qk(x0), block.to_qk(x1)
     v0, v1 = block.to_v(x0), block.to_v(x1)
     qk0, qk1, v0, v1 = (t.unflatten(-1, (block.heads, -1)).transpose(1, 2) for t in (qk0, qk1, v0, v1))
-    m0 = F.scaled_dot_product_attention(qk0, qk1, v1)
-    m1 = F.scaled_dot_product_attention(qk1, qk0, v0)
-    m0, m1 = (t.transpose(1, 2).flatten(start_dim=-2) for t in (m0, m1))
+    m0 = attention(qk0, qk1, v1, block.heads)
+    m1 = attention(qk1, qk0, v0, block.heads)
     m0, m1 = block.to_out(m0), block.to_out(m1)
     x0 = x0 + block.ffn(torch.cat([x0, m0], -1))
     x1 = x1 + block.ffn(torch.cat([x1, m1], -1))
@@ -93,9 +139,9 @@ class Layer(nn.Module):
             self.assignment = lg.log_assignment[i]
 
     def forward(self, desc0, desc1, enc0, enc1):
-        desc0 = self.transformer.self_attn(desc0, enc0)
-        desc1 = self.transformer.self_attn(desc1, enc1)
-        desc0, desc1 = cross_block_sdpa(self.transformer.cross_attn, desc0, desc1)
+        desc0 = self_block(self.transformer.self_attn, desc0, enc0)
+        desc1 = self_block(self.transformer.self_attn, desc1, enc1)
+        desc0, desc1 = cross_block(self.transformer.cross_attn, desc0, desc1)
         if self.last:
             return desc0, desc1
         token0, token1 = self.token(desc0, desc1)
@@ -137,10 +183,10 @@ class Assign(nn.Module):
 
 def _export(module, args, path, input_names, output_names, dynamic_axes):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with torch.inference_mode():
+    with torch.no_grad():  # not inference_mode: the custom attention op must be traced
         torch.onnx.export(module, args, path, input_names=input_names, output_names=output_names,
                           dynamic_axes=dynamic_axes, opset_version=OPSET, do_constant_folding=True,
-                          dynamo=False)
+                          custom_opsets={"com.microsoft": 1}, dynamo=False)
     import onnx
     onnx.checker.check_model(onnx.load(path))
     print(f"wrote {path} ({os.path.getsize(path) / 1e6:.2f} MB)")
@@ -198,9 +244,13 @@ def export_lightglue(out_dir):
 
 
 def main():
+    global ATTENTION
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", default=os.path.join(os.path.expanduser("~"), ".cache", "valis", "models"))
+    p.add_argument("--attention", choices=["mha", "sdpa"], default=ATTENTION,
+                   help="mha: onnxruntime's fused MultiHeadAttention (default); sdpa: standard ONNX ops only")
     args = p.parse_args()
+    ATTENTION = args.attention
     out = os.path.expanduser(args.out)
     os.makedirs(out, exist_ok=True)
 
@@ -216,6 +266,7 @@ def main():
                 files[rel] = {"sha256": hashlib.sha256(open(f, "rb").read()).hexdigest(),
                               "bytes": os.path.getsize(f)}
     manifest = {"format": 1, "kornia": kornia.__version__, "torch": torch.__version__, "opset": OPSET,
+                "attention": ATTENTION,
                 "disk": {"checkpoint": "depth", "desc_dim": 128},
                 "lightglue_disk": lg_conf, "files": files}
     with open(os.path.join(out, "manifest.json"), "w") as f:

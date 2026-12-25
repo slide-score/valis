@@ -24,7 +24,10 @@ VALIS_ORT_SPINNING
     times slower when other work competed for the CPUs.
 VALIS_ORT_ARENA
     "shared" (default): one memory arena shared by all sessions; "session": one arena per
-    session (keeps much more memory); "off": no arena (about 2x slower LightGlue on CPU).
+    session (keeps much more memory); "off": no arena (slower).
+VALIS_ORT_ARENA_SHRINK
+    Default 1: give the arena's free memory back to the OS after each model run, so memory
+    used while matching is not kept for the rest of the registration. 0 is slightly faster.
 
 Sessions are created on first use and cached per process (and per thread count).
 `InferenceSession.run` is thread safe, so worker threads share them.
@@ -41,6 +44,7 @@ PROVIDERS_ENV = "VALIS_ORT_PROVIDERS"
 THREADS_ENV = "VALIS_ORT_THREADS"
 SPINNING_ENV = "VALIS_ORT_SPINNING"
 ARENA_ENV = "VALIS_ORT_ARENA"
+SHRINK_ENV = "VALIS_ORT_ARENA_SHRINK"
 
 DISK_MODEL = "disk_depth.onnx"
 LIGHTGLUE_DIR = "lightglue_{}"
@@ -217,6 +221,27 @@ def _register_shared_arena(ort):
             _SHARED_ARENA.append(arena_cfg)
 
 
+_RUN_OPTIONS = []
+
+
+def _run_options():
+    if not _RUN_OPTIONS:
+        ro = _ort().RunOptions()
+        if _env_flag(SHRINK_ENV, True) and _arena_mode() != "off":
+            # Return the arena's free memory to the OS after each run. Otherwise the memory used
+            # by the largest LightGlue runs (attention matrices of several concurrent matches)
+            # stays reserved for the rest of the registration
+            ro.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+        _RUN_OPTIONS.append(ro)
+
+    return _RUN_OPTIONS[0]
+
+
+def run(rel_path, feeds):
+    """Run the model at `rel_path` (all outputs) with the cached session"""
+    return get_session(rel_path).run(None, feeds, _run_options())
+
+
 def clear_sessions():
     with _LOCK:
         _SESSIONS.clear()
@@ -277,7 +302,7 @@ def disk_detect(image, n=None, window_size=5, score_threshold=0.0):
     if pd_h or pd_w:
         image = np.pad(image, ((0, 0), (0, 0), (0, pd_h), (0, pd_w)))
 
-    heatmap, descriptors = get_session(DISK_MODEL).run(None, {"image": image})
+    heatmap, descriptors = run(DISK_MODEL, {"image": image})
     heatmap = heatmap[0, 0, :h, :w]
     descriptors = descriptors[0, :, :h, :w]
 
@@ -401,16 +426,15 @@ class LightGlueOrt(object):
         if np.any(np.abs(k0) > 1) or np.any(np.abs(k1) > 1):
             raise ValueError("LightGlue keypoints must lie inside the image")
 
-        encode = get_session(self._rel("encode.onnx"))
-        d0, e0 = encode.run(None, {"keypoints": k0[None], "descriptors": np.asarray(desc0, dtype=np.float32)[None]})
-        d1, e1 = encode.run(None, {"keypoints": k1[None], "descriptors": np.asarray(desc1, dtype=np.float32)[None]})
+        d0, e0 = run(self._rel("encode.onnx"), {"keypoints": k0[None], "descriptors": np.asarray(desc0, dtype=np.float32)[None]})
+        d1, e1 = run(self._rel("encode.onnx"), {"keypoints": k1[None], "descriptors": np.asarray(desc1, dtype=np.float32)[None]})
 
         m, n = len(k0), len(k1)
         ind0 = np.arange(m)
         ind1 = np.arange(n)
         min_matchability = np.float32(1 - width_conf)
         for i in range(n_layers):
-            outs = get_session(self._rel(f"layer{i}.onnx")).run(None, {"desc0": d0, "desc1": d1, "enc0": e0, "enc1": e1})
+            outs = run(self._rel(f"layer{i}.onnx"), {"desc0": d0, "desc1": d1, "enc0": e0, "enc1": e1})
             d0, d1 = outs[0], outs[1]
             if i == n_layers - 1:
                 continue  # no early stopping or pruning after the last layer
@@ -439,8 +463,7 @@ class LightGlueOrt(object):
                 ind1, d1, e1 = ind1[keep1], d1[:, keep1], e1[..., keep1, :]
 
         d0, d1 = np.ascontiguousarray(d0), np.ascontiguousarray(d1)
-        m0, m1, max0 = get_session(self._rel("assign.onnx")).run(
-            None, {"desc0": d0, "desc1": d1, "layer": np.array(i, dtype=np.int64)})
+        m0, m1, max0 = run(self._rel("assign.onnx"), {"desc0": d0, "desc1": d1, "layer": np.array(i, dtype=np.int64)})
         m0, m1, max0 = m0[0], m1[0], max0[0]
 
         # kornia `filter_matches`
