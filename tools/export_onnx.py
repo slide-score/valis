@@ -3,7 +3,7 @@
 Dev-only: needs torch and kornia (``pip install valis-wsi[torch]``) plus ``onnx``.
 At runtime valis only needs ``onnxruntime`` (see ``valis/ort_models.py``).
 
-    python tools/export_onnx.py --out ~/.cache/valis/models
+    python tools/export_onnx.py --out valis/models
 
 The weights are kornia's: ``DISK.from_pretrained('depth')`` (what ``DiskFD`` used) and
 ``kornia.feature.LightGlueMatcher('disk')``, so the ONNX models compute the same thing.
@@ -246,7 +246,7 @@ def export_lightglue(out_dir):
 def main():
     global ATTENTION
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--out", default=os.path.join(os.path.expanduser("~"), ".cache", "valis", "models"))
+    p.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "valis", "models"))
     p.add_argument("--attention", choices=["mha", "sdpa"], default=ATTENTION,
                    help="mha: onnxruntime's fused MultiHeadAttention (default); sdpa: standard ONNX ops only")
     args = p.parse_args()

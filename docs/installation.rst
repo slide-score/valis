@@ -97,12 +97,12 @@ To install SimpleElastix, you should probably uninstall the current version of S
 Feature models (ONNX) and PyTorch (optional)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The default feature detector (DISK) and matcher (LightGlue) run on `onnxruntime <https://onnxruntime.ai>`_, using kornia's pretrained weights exported to ONNX. The models are read from the directory in the :code:`VALIS_MODEL_DIR` environment variable (default :code:`~/.cache/valis/models`). They can be created with PyTorch installed:
+The default feature detector (DISK) and matcher (LightGlue) run on `onnxruntime <https://onnxruntime.ai>`_, using kornia's pretrained weights exported to ONNX. The exported models (about 50 MB) ship inside the package in :code:`valis/models`. To use other models, set the :code:`VALIS_MODEL_DIR` environment variable to their directory. To re-export them (for example after a kornia update), with PyTorch installed:
 
 .. code-block:: bash
 
     $ pip install "valis-wsi[torch]" onnx
-    $ python tools/export_onnx.py --out ~/.cache/valis/models
+    $ python tools/export_onnx.py --out valis/models
 
 On a server with an NVIDIA GPU, replace :code:`onnxruntime` with :code:`onnxruntime-gpu` (both provide the :code:`onnxruntime` module and must not be installed together), and check that :code:`python -c "import onnxruntime; print(onnxruntime.get_available_providers())"` lists :code:`CUDAExecutionProvider`. Repeat this after upgrading valis, since that reinstalls :code:`onnxruntime`:
 

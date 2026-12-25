@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "kornia": "0.8.2",
+  "torch": "2.9.1+cu128",
+  "opset": 17,
+  "attention": "mha",
+  "disk": {
+    "checkpoint": "depth",
+    "desc_dim": 128
+  },
+  "lightglue_disk": {
+    "n_layers": 9,
+    "depth_confidence": 0.95,
+    "width_confidence": 0.99,
+    "filter_threshold": 0.1,
+    "confidence_thresholds": [
+      0.8999999761581421,
+      0.8641180396080017,
+      0.8411112427711487,
+      0.8263596892356873,
+      0.8169013261795044,
+      0.8108367919921875,
+      0.8069483637809753,
+      0.8044551610946655,
+      0.8028565645217896
+    ],
+    "pruning_keypoint_threshold": -1
+  },
+  "files": {
+    "disk_depth.onnx": {
+      "sha256": "d0a6f7a0fb63a45343fc1e499fb4d747995180f76c61d6cca57a8d5486c03b8e",
+      "bytes": 4389558
+    },
+    "lightglue_disk/assign.onnx": {
+      "sha256": "720ef126c48c942a08da657e4b17b15d8ee138659032fa52849d4743807bd458",
+      "bytes": 2381151
+    },
+    "lightglue_disk/encode.onnx": {
+      "sha256": "8ad82c5cdcff6a856800e4ad7e69c199e0fe20fcffcc48c474ca1ec323d56fdc",
+      "bytes": 135082
+    },
+    "lightglue_disk/layer0.onnx": {
+      "sha256": "5801c6ccb8cd0fe0b3a9c4526a1d9248da4c5d0d557e7181da47fb68b11c1417",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer1.onnx": {
+      "sha256": "cade3dafdc0e31a0f0714a5c929f9465e024e48308e57f1a44dbed533ca965b6",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer2.onnx": {
+      "sha256": "29007a9d2eb5353d9a40f807144f7a56f2cd1846f7cd9f8d389a1eb5818fe668",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer3.onnx": {
+      "sha256": "dd851def31ae72e7d911352a475cb154d3682fa7ab64359181af72cdacfe6df5",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer4.onnx": {
+      "sha256": "78ecfdb4c0d369e56f64d72a30bcab244aa0fc6606ebde0cafd20b6cf3eb18a3",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer5.onnx": {
+      "sha256": "2e3cf85fb88a905b875961d54d3cf517b97181d04fef551670f7bd9a622e8b70",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer6.onnx": {
+      "sha256": "5c0e7004a949ea7e54bdd4744e05b8928e47429912fb341b94957333a748b45a",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer7.onnx": {
+      "sha256": "205c21605d9b62e707de41d4000dc58fd41c3e616752c6cddfc9e61b8f18c487",
+      "bytes": 5050082
+    },
+    "lightglue_disk/layer8.onnx": {
+      "sha256": "a98dca3c1745d9138c64ea1a66e9f81e8acf0b9fee114697e7f1d531b9eaf910",
+      "bytes": 5045301
+    }
+  }
+}

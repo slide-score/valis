@@ -10,8 +10,8 @@ Configuration (environment variables)
 -------------------------------------
 VALIS_MODEL_DIR
     Directory with the exported models (``disk_depth.onnx``, ``lightglue_disk/``,
-    ``manifest.json``). Default: ``$XDG_CACHE_HOME/valis/models``, i.e.
-    ``~/.cache/valis/models``.
+    ``manifest.json``). Default: the models shipped in the package (``valis/models``), or
+    ``$XDG_CACHE_HOME/valis/models`` (i.e. ``~/.cache/valis/models``) if those are absent.
 VALIS_ORT_PROVIDERS
     Comma separated onnxruntime execution providers, e.g.
     ``CUDAExecutionProvider,CPUExecutionProvider``. Default: CUDA if onnxruntime has it
@@ -60,13 +60,20 @@ class ModelNotFoundError(FileNotFoundError):
     pass
 
 
-def get_model_dir():
-    d = os.environ.get(MODEL_DIR_ENV)
-    if not d:
-        cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-        d = os.path.join(cache, "valis", "models")
+PACKAGED_MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
-    return os.path.expanduser(d)
+
+def get_model_dir():
+    """$VALIS_MODEL_DIR if set, else the models shipped inside the package, else the user cache"""
+    d = os.environ.get(MODEL_DIR_ENV)
+    if d:
+        return os.path.expanduser(d)
+
+    if os.path.exists(os.path.join(PACKAGED_MODEL_DIR, MANIFEST)):
+        return PACKAGED_MODEL_DIR
+
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(cache, "valis", "models")
 
 
 def _missing_model_msg(path):

@@ -105,10 +105,7 @@ RUN uv pip install ".[torch]" onnx
 COPY ./docker/docker_download_weights.py docker_download_weights.py
 RUN python3 docker_download_weights.py
 
-# Export DISK and LightGlue to ONNX; valis runs them with onnxruntime by default
-COPY tools/export_onnx.py tools/export_onnx.py
-ENV VALIS_MODEL_DIR=/usr/local/share/valis/models
-RUN python3 tools/export_onnx.py --out ${VALIS_MODEL_DIR}
+# The ONNX DISK and LightGlue models ship in valis/models
 
 # Clean up
 RUN apt-get remove -y wget build-essential ninja-build && \
