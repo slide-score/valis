@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 pyvips = pytest.importorskip("pyvips")
+pytest.importorskip("ome_types")  # save_ome_tiff needs the ometiff extra
 
 from valis import slide_io  # noqa: E402
 

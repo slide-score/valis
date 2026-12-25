@@ -1,9 +1,15 @@
+import types
+
 import numpy as np
 import pytest
 
 from valis import slide_tools
 
 matplotlib = pytest.importorskip("matplotlib")
+# colour-science (imported by test_color_conv) puts a MagicMock in
+# sys.modules["matplotlib"] when matplotlib is not installed
+if not isinstance(matplotlib, types.ModuleType):
+    pytest.skip("matplotlib is not installed", allow_module_level=True)
 
 
 def test_gist_rainbow_matches_matplotlib():

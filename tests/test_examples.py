@@ -58,6 +58,7 @@ import shutil
 import sys
 import os
 import pandas as pd
+import pytest
 
 from valis import registration, valtils, slide_io, micro_rigid_registrar
 from valis.feature_matcher import *
@@ -174,6 +175,7 @@ def test_register_ihc(max_error=70):
     """Tests registration and lossy jpeg compression
 
     """
+    pytest.importorskip("ome_types")  # warp_and_save_slides writes ome.tiff (ometiff extra)
     ihc_src_dir = os.path.join(datasets_src_dir, "ihc")
     # ihc_src_dir = "/Users/gatenbcd/Dropbox/Documents/Andriy/Bina_alignments/slides/NSG_from_Marusyk/NSG 48 hours_374"
     try:
@@ -212,6 +214,7 @@ def test_register_cycif(max_error=3):
 
 
     """
+    pytest.importorskip("ome_types")  # warp_and_save_slides writes ome.tiff (ometiff extra)
 
     drop_duplicates = True
     cycif_src_dir = os.path.join(datasets_src_dir, "cycif")
