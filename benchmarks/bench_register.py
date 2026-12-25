@@ -78,6 +78,9 @@ def main():
     p.add_argument("--label", default="run")
     p.add_argument("--profile", action="store_true", help="also dump cProfile top-60 by cumtime")
     p.add_argument("--valis-kwargs", default="{}", help="JSON dict of extra Valis(...) kwargs")
+    p.add_argument("--valis-kwargs-py", default=None,
+                   help="Python expression for a dict of extra Valis(...) kwargs; feature_detectors (fd) and "
+                        "feature_matcher (fm) are in scope, e.g. \"dict(matcher_for_sorting=fm.Matcher(feature_detector=fd.VggFD(num_features=2000)))\"")
     p.add_argument("--slidescore-images", default=None,
                    help="comma-separated SlideScore image ids; reads via SlideScoreSlideReader like production")
     p.add_argument("--slidescore-study", type=int, default=3)
@@ -105,6 +108,10 @@ def main():
     instrument()
 
     extra = json.loads(args.valis_kwargs)
+    extra_py = {}
+    if args.valis_kwargs_py:
+        from valis import feature_detectors as fd, feature_matcher as fm
+        extra_py = eval(args.valis_kwargs_py, {"fd": fd, "fm": fm})
     if args.non_rigid:
         from valis import non_rigid_registrars
         kind, *opts = args.non_rigid.split(":")
@@ -137,9 +144,9 @@ def main():
             img_list.append(path)
         reg_kwargs["reader_dict"] = reader_dict
         reg = registration.Valis(tempfile.mkdtemp(prefix="valis_src_"), args.out, name="bench",
-                                 img_list=img_list, **extra)
+                                 img_list=img_list, **extra, **extra_py)
     else:
-        reg = registration.Valis(args.src, args.out, name="bench", **extra)
+        reg = registration.Valis(args.src, args.out, name="bench", **extra, **extra_py)
     if args.reader:
         from valis import slide_io
         reg_kwargs["reader_cls"] = getattr(slide_io, args.reader)

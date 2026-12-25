@@ -467,6 +467,10 @@ class LightGlueOrt(object):
                     keep1 |= token1[0] <= thresholds[i]
                 keep1 = np.nonzero(keep1)[0]
                 ind1, d1, e1 = ind1[keep1], d1[:, keep1], e1[..., keep1, :]
+            if d0.shape[1] < 2 or d1.shape[1] < 2:
+                # Pruning left (almost) no points on one side: nothing to match, and the
+                # ONNX graphs fail on empty inputs ("narrowing_error" in a Split node)
+                return np.empty((0, 1), dtype=np.float32), np.empty((0, 2), dtype=np.int64)
 
         d0, d1 = np.ascontiguousarray(d0), np.ascontiguousarray(d1)
         m0, m1, max0 = run(self._rel("assign.onnx"), {"desc0": d0, "desc1": d1, "layer": np.array(i, dtype=np.int64)})

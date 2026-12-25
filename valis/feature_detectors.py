@@ -89,7 +89,7 @@ class FeatureDD(object):
 
     """
 
-    def __init__(self, kp_detector=None, kp_descriptor=None, rgb=False, n_levels=1):
+    def __init__(self, kp_detector=None, kp_descriptor=None, rgb=False, n_levels=1, num_features=None):
         """
         Parameters
         ----------
@@ -105,6 +105,10 @@ class FeatureDD(object):
         self.kp_descriptor = kp_descriptor
         self.rgb = rgb
         self.n_levels = n_levels
+        # Maximum number of keypoints to describe (strongest responses first). Only used when
+        # there is a separate detector, so the descriptor isn't computed for keypoints that are
+        # dropped anyway. None keeps the previous behaviour (cap at MAX_FEATURES after describing).
+        self.num_features = num_features
 
         if kp_descriptor is not None and kp_detector is not None:
             # User provides both a detector and descriptor #
@@ -164,6 +168,11 @@ class FeatureDD(object):
         image = exposure.rescale_intensity(image, out_range=(0, 255)).astype(np.uint8)
         if self.kp_detector is not None:
             detected_kp = self.kp_detector.detect(image)
+            n_keep = getattr(self, "num_features", None)
+            if n_keep is not None and len(detected_kp) > n_keep:
+                response = np.array([k.response for k in detected_kp])
+                keep_idx = np.argsort(response, kind="stable")[::-1][:n_keep]
+                detected_kp = tuple(detected_kp[i] for i in np.sort(keep_idx))
             kp, desc = self.kp_descriptor.compute(image, detected_kp)
 
         else:

@@ -43,6 +43,11 @@ DENOISE_MSG, FEATURE_MSG, MATCHING_MSG, TRANSFORM_MSG, FINALIZING_MSG, OPTIMIZIN
 # In `SerialRigidRegistrar.rematch`, pairs with fewer filtered matches than this after
 # rotating the moving image are also matched without rotation (see there)
 DEFAULT_MIN_REMATCH_MATCHES = 50
+# Processed images all have about the same size, so the scale between neighbours should be
+# near 1. A scale outside [1/MAX_REMATCH_SCALE, MAX_REMATCH_SCALE] comes from bad sorting
+# matches; warping with it can create an enormous image (107710 x 79871 px from scale 0.005;
+# 2400 x 2650 px from scale 0.27, too big for DISK), so the image is matched without pre-rotation.
+MAX_REMATCH_SCALE = 2.0
 
 # Max number of threads used to run independent feature detection / matching jobs
 # (e.g. one per image or image pair) concurrently. None = one per job, capped by the
@@ -896,6 +901,15 @@ class SerialRigidRegistrar(object):
 
                 rotation_tform = transform.SimilarityTransform()
                 rotation_tform.estimate(fixed_kp_xy, moving_kp_xy)
+                ok = np.all(np.isfinite(rotation_tform.params))
+                scale = np.sqrt(abs(np.linalg.det(rotation_tform.params[:2, :2]))) if ok else np.nan
+                if not (ok and 1 / MAX_REMATCH_SCALE <= scale <= MAX_REMATCH_SCALE):
+                    valtils.print_warning(f"Rotation estimated for {img_obj.name} from the sorting matches has scale {scale:.3g}; "
+                                          f"matching it without pre-rotation instead.\n", None)
+                    rot_M[moving_idx] = np.eye(3)
+                    rot_imgs[moving_idx] = detect_img
+                    og_imgs[moving_idx] = detect_img
+                    continue
 
                 img_corners_xy = warp_tools.get_corners_of_image(detect_img.shape[0:2])[:, ::-1]
                 warped_corners_xy = warp_tools.warp_xy(img_corners_xy, M=rotation_tform.params)
