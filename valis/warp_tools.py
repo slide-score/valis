@@ -6,20 +6,16 @@ import shapely
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely.geometry import Polygon, MultiPolygon
-import matplotlib.pyplot as plt
 import numpy as np
-from pqdm.threads import pqdm
 from skimage import draw, restoration, transform, filters, morphology
 import tqdm
 import cv2
 from PIL import Image, ImageDraw
 import numpy as np
-import weightedstats
 import warnings
 import pyvips
 from scipy.interpolate import SmoothBivariateSpline, RectBivariateSpline
 import SimpleITK as sitk
-from colorama import Fore
 import os
 import re
 
@@ -3080,6 +3076,56 @@ def calc_total_error(error):
     return weighted_error
 
 
+def weighted_median(data, weights):
+    """Weighted median, same result as `weightedstats.weighted_median`
+
+    If one weight is more than half of the total, its value is returned.
+    Otherwise this is the first sorted value at which the cumulative weight
+    exceeds half of the total, or the mean of it and the value before it if the
+    cumulative weight before it is half of the total. Values are sorted
+    by value, then by weight. Returns None if no weight is positive.
+
+    Parameters
+    ----------
+    data : array-like
+        1D values
+
+    weights : array-like
+        1D weights, one per value in `data`
+
+    Returns
+    -------
+    med : float
+        Weighted median of `data`
+
+    """
+    d = np.asarray(data, dtype=float).ravel()
+    w = np.asarray(weights, dtype=float).ravel()
+    if w.size == 0:
+        return None
+
+    # Sequential sums, as Python's sum() does
+    midpoint = 0.5 * np.cumsum(w)[-1]
+    if np.any(w > midpoint):
+        return d[np.argmax(w)].item()
+
+    if not np.any(w > 0):
+        return None
+
+    order = np.lexsort((w, d))
+    sorted_d = d[order].tolist()
+    sorted_w = w[order]
+    cum_w = np.concatenate([[0.0], np.cumsum(sorted_w)])
+    # Number of values needed for the cumulative weight to exceed the midpoint
+    n_below = int(np.argmin(cum_w <= midpoint))
+    cum_below = cum_w[n_below] - sorted_w[n_below - 1]
+    if abs(cum_below - midpoint) < np.finfo(float).eps:
+        bounds = sorted_d[n_below - 2:n_below]
+        return sum(bounds) / float(len(bounds))
+
+    return sorted_d[n_below - 1]
+
+
 def measure_error(src_xy, dst_xy, shape, feature_similarity=None):
     """
     Calculates the relative Target Registration Error (rTRE) and median Euclidean distance between a set of corresponding
@@ -3114,7 +3160,7 @@ def measure_error(src_xy, dst_xy, shape, feature_similarity=None):
     med_tre = np.median(rtre)
 
     if feature_similarity is not None:
-        med_d = weightedstats.weighted_median(d.tolist(), feature_similarity.tolist())
+        med_d = weighted_median(d, feature_similarity)
     else:
         med_d = np.median(d)
 
@@ -3186,7 +3232,7 @@ def get_overlapping_poly(mesh_poly_coords):
                 poly_diffs.append(diff.buffer(buffer_v))
 
     n_cpu = valtils.get_ncpus_available() - 1
-    res = pqdm(range(n_poly), clip_poly, n_jobs=n_cpu, unit="image", leave=None)
+    res = valtils.thread_map(clip_poly, range(n_poly), n_jobs=n_cpu, unit="image", leave=None)
 
     return overlapping_poly_list, poly_diffs
 
@@ -3303,7 +3349,7 @@ def get_overlapping_poly(mesh_poly_coords):
 #     # Because TriMesh is warping points, the inverse of dxdy is used.
 #     # Any image create from these points can be warped to their original position using dxdy
 
-#     valtils.print_warning("Looking for folds", None, rgb=Fore.YELLOW)
+#     valtils.print_warning("Looking for folds", None)
 #     tri_mesh = TriangleMesh(dxdy, n_grid_pts)
 #     padded_shape = tri_mesh.padded_shape
 
@@ -3327,7 +3373,7 @@ def get_overlapping_poly(mesh_poly_coords):
 #         return dxdy
 
 #     if method == 'regularize':
-#         valtils.print_warning("Removing folds using regularizaation", None, rgb=Fore.YELLOW)
+#         valtils.print_warning("Removing folds using regularizaation", None)
 #         # Untanlge folded regions using regularization
 #         qut = QuadUntangler(dxdy, n_grid_pts=n_grid_pts, fold_penalty=fold_penalty)
 #         mesh = qut.mesh

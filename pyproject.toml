@@ -14,10 +14,7 @@ authors = [
 license = {text = "MIT"}
 requires-python = ">=3.9"
 dependencies = [
-    "colorama<1.0.0,>=0.4.6",
     "colour-science>0.4.2",
-    "fastcluster<2.0.0,>=1.2.6",
-    "matplotlib<4.0.0,>=3.6.3",
     "numpy>1.23,<2.0.0",
     "opencv-contrib-python-headless==4.9.0.80",
     "pandas>=2.0.0",
@@ -27,15 +24,10 @@ dependencies = [
     "threadpoolctl<4.0.0,>=3.7.0",
     "shapely<3.0.0,>=2.0.0",
     "tqdm<5.0.0,>=4.64.1",
-    "weightedstats<1.0.0,>=0.4.1",
-    "pqdm<1.0.0,>=0.2.0",
-    "markupsafe<3.0.0,>=2.0.0",
-    "setuptools>=69.0.3",
     "scikit-image<1.0.0,>=0.24.0",
     "kornia<1.0.0,>=0.7.3",
     "einops<1.0.0,>=0.8.0",
     "torchvision<1.0.0,>=0.20.1",
-    "openpyxl<4.0.0,>=3.1.5",
     "simpleitk<3.0.0,>=2.4.1",
     "pyvips>2.2.1",
     "torch>=2.7.1",
@@ -57,6 +49,10 @@ czi = [
 # Writing ome.tiff files (warp_and_save_slide(s), save_ome_tiff, ...)
 ometiff = [
     "ome-types<1.0.0,>=0.3.2",
+]
+# Debug / visualisation plots
+viz = [
+    "matplotlib<4.0.0,>=3.6.3",
 ]
 
 [dependency-groups]

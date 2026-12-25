@@ -4,7 +4,6 @@ import kornia
 import numpy as np
 from skimage import exposure, transform
 import multiprocessing
-from colorama import Fore
 from contextlib import suppress
 
 from . import feature_matcher
@@ -14,7 +13,6 @@ from . import warp_tools
 from . import valtils
 from . import viz
 
-from pqdm.threads import pqdm
 
 ROI_MASK = "mask"
 ROI_MATCHES = "matches"
@@ -322,7 +320,7 @@ class MicroRigidRegistrar(object):
 
         with suppress(UserWarning):
             # Avoid printing warnings that not enough matches were found, which can happen frequently with this
-            res = pqdm(range(n_tiles), _match_tile, n_jobs=n_cpu)
+            res = valtils.thread_map(_match_tile, range(n_tiles), n_jobs=n_cpu)
 
         # Remove tiles that didn't have any matches
         high_rez_moving_match_xy_list = [xy for xy in high_rez_moving_match_xy_list if xy is not None]
@@ -383,13 +381,11 @@ class MicroRigidRegistrar(object):
         improved = (n_new_matches >= n_old_matches)
         if improved:
             res_msg = "micro rigid registration improved alignments."
-            msg_clr = Fore.GREEN
         else:
             res_msg = "micro rigid registration did not improve alignments. Keeping low rez registration parameters."
-            msg_clr = Fore.YELLOW
 
         full_res_msg = f"{res_msg} N low rez matches= {n_old_matches}, N high rez matches = {n_new_matches}. Low rez D= {og_d}, high rez D={new_d}"
-        valtils.print_warning(full_res_msg, rgb=msg_clr)
+        valtils.print_warning(full_res_msg)
         if improved:
 
             moving_slide.M = new_M

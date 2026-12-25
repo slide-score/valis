@@ -6,7 +6,7 @@ import kornia
 import numpy as np
 import os
 import pickle
-from fastcluster import linkage
+from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
 from scipy.cluster.hierarchy import optimal_leaf_ordering, leaves_list
 from skimage import transform, io
@@ -16,9 +16,7 @@ import warnings
 from tqdm import tqdm
 import pathlib
 from time import time
-from pqdm.threads import pqdm
 import functools
-from colorama import Fore, Style
 from scipy import stats
 from copy import deepcopy
 
@@ -172,7 +170,7 @@ def order_Dmat(D):
 
     D = D.copy()
     sq_D = squareform(D)
-    Z = linkage(sq_D, 'single', preserve_input=True)
+    Z = linkage(sq_D, 'single')
 
     optimal_Z = optimal_leaf_ordering(Z, sq_D)
     ordered_leaves = leaves_list(optimal_Z)
@@ -670,7 +668,7 @@ class SerialRigidRegistrar(object):
 
         pairs = [(i, j) for i in range(self.size) for j in range(i+1, self.size)]
         n_cpu = valtils.get_ncpus_available() - 1
-        res = pqdm(pairs, match_adj_fxn, n_jobs=max(1, min(n_cpu, len(pairs))), desc=MATCHING_MSG, unit="pair", leave=None)
+        res = valtils.thread_map(match_adj_fxn, pairs, n_jobs=max(1, min(n_cpu, len(pairs))), desc=MATCHING_MSG, unit="pair", leave=None)
 
     def get_common_desc(self, current_img_obj, neighbor_obj, nf_kp_idx):
         """Get descriptors that correspond to filtered neighbor points
@@ -784,7 +782,7 @@ class SerialRigidRegistrar(object):
             if improved:
                 msg = (f"Neighbor match filtering improved alignment, reducing error from {original_d:.4} to {original_with_neighbor_filter_d:.4}, "
                        f"but also descreased the number of matches from {to_prev_match_info12.n_matches} to {len(nf_prev_idx)}")
-                valtils.print_warning(msg, None, Fore.GREEN)
+                valtils.print_warning(msg, None)
                 # neighbor filtering improved alignment
 
                 # To update img_obj
@@ -984,7 +982,7 @@ class SerialRigidRegistrar(object):
                     moving_name = self.img_obj_list[pair[0]].name
                     fixed_name = self.img_obj_list[pair[1]].name
                     valtils.print_warning(f"Re-matching {moving_name} to {fixed_name} after rotating it gave {n_rot} matches; "
-                                          f"using {n_og} matches from the unrotated images instead.\n", None, rgb=Fore.YELLOW)
+                                          f"using {n_og} matches from the unrotated images instead.\n", None)
             match_res = [res_by_pair[pair] for pair in self.iter_order]
 
         ref_kp, ref_desc = rot_feats[ref_idx]
@@ -1077,13 +1075,11 @@ class SerialRigidRegistrar(object):
                 # Unusable new matches: keep the old ones
                 lower_d = more_matches = False
 
-            msg_clr = Fore.YELLOW
             comparision = "mixed"
             action = "combine old and new matches"
             if lower_d and more_matches:
                 comparision = "better"
                 action = "replace old matches"
-                msg_clr = Fore.GREEN
             elif not lower_d and not more_matches:
                 comparision = "worse"
                 action = "ignore new matches"
@@ -1094,7 +1090,7 @@ class SerialRigidRegistrar(object):
                    f"Will {action} when estimating rigid transform.\n"
                   )
 
-            valtils.print_warning(msg, None, rgb=msg_clr)
+            valtils.print_warning(msg, None)
 
             if not lower_d and not more_matches:
                 continue

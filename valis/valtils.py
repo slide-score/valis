@@ -4,8 +4,6 @@ import kornia
 import re
 import os
 import multiprocessing
-from colorama import init as color_init
-from colorama import Fore, Style
 import functools
 import pyvips
 import warnings
@@ -16,8 +14,6 @@ import subprocess
 import threading
 import colour
 
-
-color_init()
 
 # `colour` keeps its domain-range scale in a global that `colour.convert` changes
 # while it runs, so concurrent calls from several threads can return wrong values.
@@ -43,10 +39,10 @@ def RGB_to_IHLS(rgb):
         return colour.models.RGB_to_IHLS(rgb)
 
 
-def print_warning(msg, warning_type=UserWarning, rgb=Fore.YELLOW, traceback_msg=None):
-    """Print warning message with color
+def print_warning(msg, warning_type=UserWarning, rgb=None, traceback_msg=None):
+    """Print warning message. `rgb` is ignored and only kept for backwards compatibility
     """
-    warning_msg = f"{rgb}{msg}{Style.RESET_ALL}"
+    warning_msg = f"{msg}"
     if warning_type is None:
         print(warning_msg)
     else:
@@ -54,8 +50,7 @@ def print_warning(msg, warning_type=UserWarning, rgb=Fore.YELLOW, traceback_msg=
         warnings.warn(warning_msg, warning_type)
 
     if traceback_msg is not None:
-        traceback_msg_rgb = f"{rgb}{traceback_msg}{Style.RESET_ALL}"
-        print(traceback_msg_rgb)
+        print(traceback_msg)
 
 def deprecated_args(**aliases):
     def deco(f):
@@ -110,6 +105,66 @@ def check_m1_mac():
             is_mac_m1 = True
 
     return is_mac_m1
+
+
+def thread_map(fxn, items, n_jobs, argument_type=None, **tqdm_kwargs):
+    """Apply `fxn` to each item in `items` using a thread pool, with a progress bar
+
+    Replaces `pqdm.threads.pqdm` and behaves like it: results are in the same
+    order as `items`, and when `n_jobs` > 1 an exception raised by `fxn` is
+    returned in place of that item's result rather than raised. When `n_jobs`
+    is 1 the items are processed serially and exceptions are raised.
+
+    Parameters
+    ----------
+    fxn : callable
+        Function to apply to each item
+
+    items : iterable
+        Items to process
+
+    n_jobs : int
+        Number of threads
+
+    argument_type : str, optional
+        None to call fxn(item), "args" to call fxn(*item), or "kwargs" to call fxn(**item)
+
+    tqdm_kwargs : dict
+        Keyword arguments passed to tqdm, e.g. `desc`, `unit` or `leave`
+
+    Returns
+    -------
+    results : list
+        `fxn`'s result, or the exception it raised, for each item
+
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from tqdm.auto import tqdm
+
+    if argument_type == "kwargs":
+        call = lambda x: fxn(**x)
+    elif argument_type == "args":
+        call = lambda x: fxn(*x)
+    else:
+        call = fxn
+
+    items = list(items)
+    if n_jobs == 1:
+        return [call(x) for x in tqdm(items, **tqdm_kwargs)]
+
+    with ThreadPoolExecutor(max_workers=max(1, n_jobs)) as pool:
+        futures = [pool.submit(call, x) for x in items]
+        for _ in tqdm(as_completed(futures), total=len(futures), **tqdm_kwargs):
+            pass
+
+    results = []
+    for future in futures:
+        try:
+            results.append(future.result())
+        except Exception as e:
+            results.append(e)
+
+    return results
 
 
 from . import slide_tools # Put import here to avoid circular imports
