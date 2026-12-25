@@ -1,10 +1,9 @@
 """Lazy imports of optional dependencies.
 
-PyTorch, kornia and torchvision are only needed by optional models (SuperPoint/SuperGlue,
-DeDoDe, RAFT, and the `backend="torch"` option of `DiskFD`/`LightGlueMatcher`). They are
-installed with the ``torch`` extra: ``pip install "valis-wsi[torch]"``. The default
-registration runs DISK + LightGlue on onnxruntime (see `valis.ort_models`) and never
-imports them.
+PyTorch, kornia and torchvision are only needed by optional models (DeDoDe, RAFT, and the
+`backend="torch"` option of `DiskFD`/`LightGlueMatcher`). They are installed with the ``torch``
+extra: ``pip install "valis-wsi[torch]"``. The default registration runs DISK +
+LightGlue on onnxruntime (see `valis.ort_models`) and never imports them.
 """
 import importlib
 

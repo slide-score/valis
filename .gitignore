@@ -221,7 +221,6 @@ tests/run_test_local.py
 
 tests/skip_test_read_czi_jpgxr.py
 
-tests/skip_test_superpoint_and_glue.py
 
 tests/slice_slide.py
 

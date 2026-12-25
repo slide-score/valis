@@ -112,7 +112,7 @@ On a server with an NVIDIA GPU, replace :code:`onnxruntime` with :code:`onnxrunt
 
 :code:`VALIS_ORT_PROVIDERS` (e.g. :code:`CPUExecutionProvider`) overrides the providers, and :code:`VALIS_ORT_THREADS` the number of threads per model.
 
-PyTorch, torchvision and kornia are only needed for the optional :code:`SuperPointFD`, :code:`SuperGlueMatcher`, :code:`DeDoDeFD`, :code:`RAFTWarper`, and :code:`backend="torch"` of :code:`DiskFD` / :code:`LightGlueMatcher`. Install them with :code:`pip install "valis-wsi[torch]"`.
+PyTorch, torchvision and kornia are only needed for the optional :code:`DeDoDeFD`, :code:`RAFTWarper`, and :code:`backend="torch"` of :code:`DiskFD` / :code:`LightGlueMatcher`. Install them with :code:`pip install "valis-wsi[torch]"`.
 
 From source
 ============

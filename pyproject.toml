@@ -52,7 +52,7 @@ ometiff = [
 viz = [
     "matplotlib<4.0.0,>=3.6.3",
 ]
-# PyTorch models: SuperPoint/SuperGlue, DeDoDe, RAFT, `backend="torch"` of DiskFD/LightGlueMatcher,
+# PyTorch models: DeDoDe, RAFT, `backend="torch"` of DiskFD/LightGlueMatcher,
 # and tools/export_onnx.py (which also needs `onnx`)
 torch = [
     "torch>=2.7.1",

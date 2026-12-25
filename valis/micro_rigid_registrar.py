@@ -44,7 +44,7 @@ class MicroRigidRegistrar(object):
 
     feature_detector_cls : FeatureDD, optional
         Uninstantiated FeatureDD object that detects and computes
-        image features. Default is SuperPointFD. The
+        image features. Default is DiskFD. The
         available feature_detectors are found in the `feature_detectors`
         module. If a desired feature detector is not available,
         one can be created by subclassing `feature_detectors.FeatureDD`.
@@ -83,7 +83,7 @@ class MicroRigidRegistrar(object):
 
         feature_detector_cls : FeatureDD, optional
             Uninstantiated FeatureDD object that detects and computes
-            image features. Default is SuperPointFD. The
+            image features. Default is DiskFD. The
             available feature_detectors are found in the `feature_detectors`
             module. If a desired feature detector is not available,
             one can be created by subclassing `feature_detectors.FeatureDD`.
