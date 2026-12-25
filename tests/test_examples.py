@@ -47,15 +47,12 @@ are, then one can warp and save all of the slides.
 
 
 
-import torch
-import kornia
 
 import time
 import os
 import numpy as np
 from itertools import chain
 import pathlib
-import ome_types
 from skimage import transform
 import shutil
 import sys
@@ -253,6 +250,7 @@ def test_register_cycif(max_error=3):
             cnames_df = pd.DataFrame(expected_channel_order, columns=['cname'])
             expected_channel_order = list(cnames_df.drop_duplicates(keep="first")['cname'])
 
+        import ome_types  # optional "ometiff" extra
         saved_ome_xml = ome_types.from_xml(ome_xml)
         saved_channel_names = [x.name for x in saved_ome_xml.images[0].pixels.channels]
 

@@ -1,7 +1,7 @@
 """DISK and LightGlue on ONNX Runtime.
 
-The models are kornia's DISK ('depth' weights) and LightGlue ('disk' weights), exported with
-``tools/export_onnx.py``. Only the networks run in onnxruntime; the small amount of
+The models are kornia's DISK ('depth' weights) and LightGlue ('disk' weights), exported to ONNX
+(by ``tools/export_onnx.py``, removed with PyTorch; see the git history). Only the networks run in onnxruntime; the small amount of
 data-dependent logic around them (padding, non-maximum suppression, top-k, LightGlue's early
 stopping and point pruning, mutual matching) is reimplemented in numpy following kornia, so
 the results are the same as kornia's on CPU (up to floating point rounding).
@@ -78,10 +78,9 @@ def get_model_dir():
 
 def _missing_model_msg(path):
     return (f"ONNX model '{path}' not found. valis runs DISK/LightGlue with onnxruntime and loads the "
-            f"models from ${MODEL_DIR_ENV} (currently '{get_model_dir()}'). Create them with "
-            f"`python tools/export_onnx.py --out <dir>` from the valis source tree (needs "
-            f"`pip install \"valis-wsi[torch]\" onnx`), or copy an exported model directory there, "
-            f"and set {MODEL_DIR_ENV}=<dir> if it is not the default.")
+            f"models from ${MODEL_DIR_ENV} (currently '{get_model_dir()}'). Copy the "
+            f"exported model directory (valis/models in the valis source tree) there, and set "
+            f"{MODEL_DIR_ENV}=<dir> if it is not the default.")
 
 
 def model_path(rel_path):
@@ -93,7 +92,7 @@ def model_path(rel_path):
 
 
 def get_manifest():
-    """Contents of manifest.json written by tools/export_onnx.py"""
+    """Contents of the models' manifest.json (model settings and the versions used to export them)"""
     path = model_path(MANIFEST)
     with _LOCK:
         if path not in _MANIFESTS:

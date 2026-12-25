@@ -20,11 +20,6 @@ DISK
 .. autoclass:: valis.feature_detectors::DiskFD
     :show-inheritance:
 
-DeDoDe
--------
-.. autoclass:: valis.feature_detectors::DeDoDeFD
-    :show-inheritance:
-
 KorniaFD
 ---------
 .. autoclass:: valis.feature_detectors::KorniaFD

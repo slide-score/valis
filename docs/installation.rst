@@ -94,15 +94,10 @@ The defaults used by VALIS work well, but VALIS also provides optional classes t
 
 To install SimpleElastix, you should probably uninstall the current version of SimpleITK in your environment, and then install SimpleElastix as described in the `SimpleElastix docs <https://simpleelastix.readthedocs.io/GettingStarted.html>`_.
 
-Feature models (ONNX) and PyTorch (optional)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Feature models (ONNX)
+~~~~~~~~~~~~~~~~~~~~~
 
-The default feature detector (DISK) and matcher (LightGlue) run on `onnxruntime <https://onnxruntime.ai>`_, using kornia's pretrained weights exported to ONNX. The exported models (about 50 MB) ship inside the package in :code:`valis/models`. To use other models, set the :code:`VALIS_MODEL_DIR` environment variable to their directory. To re-export them (for example after a kornia update), with PyTorch installed:
-
-.. code-block:: bash
-
-    $ pip install "valis-wsi[torch]" onnx
-    $ python tools/export_onnx.py --out valis/models
+The default feature detector (DISK) and matcher (LightGlue) run on `onnxruntime <https://onnxruntime.ai>`_, using kornia's pretrained weights exported to ONNX. The exported models (about 50 MB) ship inside the package in :code:`valis/models`. To use other models, set the :code:`VALIS_MODEL_DIR` environment variable to their directory.
 
 On a server with an NVIDIA GPU, replace :code:`onnxruntime` with :code:`onnxruntime-gpu` (both provide the :code:`onnxruntime` module and must not be installed together), and check that :code:`python -c "import onnxruntime; print(onnxruntime.get_available_providers())"` lists :code:`CUDAExecutionProvider`. Repeat this after upgrading valis, since that reinstalls :code:`onnxruntime`:
 
@@ -111,8 +106,6 @@ On a server with an NVIDIA GPU, replace :code:`onnxruntime` with :code:`onnxrunt
     $ pip uninstall -y onnxruntime && pip install onnxruntime-gpu
 
 :code:`VALIS_ORT_PROVIDERS` (e.g. :code:`CPUExecutionProvider`) overrides the providers, and :code:`VALIS_ORT_THREADS` the number of threads per model.
-
-PyTorch, torchvision and kornia are only needed for the optional :code:`DeDoDeFD`, :code:`RAFTWarper`, and :code:`backend="torch"` of :code:`DiskFD` / :code:`LightGlueMatcher`. Install them with :code:`pip install "valis-wsi[torch]"`.
 
 From source
 ============

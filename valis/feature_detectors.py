@@ -18,18 +18,10 @@ from . import valtils
 from . import warp_tools
 from . import preprocessing
 from . import ort_models
-from ._optional import LazyModule, require_torch
-
-# Optional (pip install "valis-wsi[torch]"); only imported when a torch model is used
-torch = LazyModule("torch", "This feature detector")
-kornia = LazyModule("kornia", "This feature detector")
 
 
 DEFAULT_FEATURE_DETECTOR = cv2.BRISK_create()
 """The default OpenCV feature detector"""
-
-_LAZY_MODEL_LOCK = threading.RLock()
-"""Guards lazy loading of torch model weights shared between threads"""
 
 MAX_FEATURES = 7500
 
@@ -424,25 +416,22 @@ class SkDaisy(FeatureDD):
 
 class KorniaFD(FeatureDD):
     """
-    Abstract class for feature detectors implemented in Kornia (and their ONNX exports),
-    whose features can be matched with `feature_matcher.LightGlueMatcher`
+    Abstract class for feature detectors whose features are matched with
+    `feature_matcher.LightGlueMatcher` (kornia's pretrained models, exported to ONNX)
     """
-    def __init__(self, kp_detector=None, kp_descriptor=None,
-                 num_features=MAX_FEATURES, rgb=False, device=None, *args, **kwargs):
+    def __init__(self, num_features=MAX_FEATURES, rgb=False, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.rgb = rgb
-        self.device=device
-        self.num_features=num_features
+        self.num_features = num_features
 
 
 class DiskFD(KorniaFD):
     """
-    DISK feature detector and descriptor, from Kornia.
+    DISK feature detector and descriptor.
 
-    By default runs kornia's pretrained DISK ('depth' weights), exported to ONNX, on
-    onnxruntime (see `valis.ort_models`), which gives the same features without
-    PyTorch. `backend="torch"` runs the kornia model (needs ``valis-wsi[torch]``).
+    Runs kornia's pretrained DISK ('depth' weights), exported to ONNX, on onnxruntime
+    (see `valis.ort_models`).
 
     Citation
     --------
@@ -452,61 +441,27 @@ class DiskFD(KorniaFD):
 
     """
 
-    def __init__(self, kp_detector=None, kp_descriptor=None, num_features=MAX_FEATURES, quant_image=True, rgb=False, device=None, backend=None, *args, **kwargs):
+    def __init__(self, num_features=MAX_FEATURES, quant_image=True, rgb=False, *args, **kwargs):
         """
         Parameters
         ----------
-        kp_detector, kp_descriptor : class, optional
-            A kornia DISK-like model class with `from_pretrained`. Default: kornia's DISK.
-            Passing a class implies `backend="torch"`.
+        num_features : int
+            Maximum number of features to detect
 
-        device : str, optional
-            torch device, only used with `backend="torch"`. Default: cuda if available.
-            The ONNX backend selects providers with the VALIS_ORT_PROVIDERS environment variable.
-
-        backend : str, optional
-            "onnx" (default) or "torch".
+        Notes
+        -----
+        onnxruntime providers are selected with the VALIS_ORT_PROVIDERS environment variable.
         """
-        super().__init__(rgb=rgb, device=device, num_features=num_features, *args, **kwargs)
-        if backend is None:
-            backend = "torch" if kp_detector is not None else "onnx"
-        if backend not in ("onnx", "torch"):
-            raise ValueError(f"backend must be 'onnx' or 'torch', not {backend!r}")
-        self.backend = backend
-        if backend == "torch":
-            if kp_detector is None:
-                kp_detector = kornia.feature.DISK
-            if device is None:
-                device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.device = device
-        self._model_cls = kp_detector
-        self._disk = None  # Weights are loaded on first use, see `disk`
-        self.kp_descriptor_name = getattr(kp_detector, "__name__", "DISK")
-        self.kp_detector_name = getattr(kp_descriptor or kp_detector, "__name__", "DISK")
+        super().__init__(rgb=rgb, num_features=num_features, *args, **kwargs)
+        self.kp_descriptor_name = "DISK"
+        self.kp_detector_name = "DISK"
         self.light_glue_feature_name = "disk"
-        self.num_features = num_features
         self.quant_img = quant_image
 
-    def get_disk(self):
-        if self.__dict__.get("_disk") is None:
-            with _LAZY_MODEL_LOCK:
-                if self.__dict__.get("_disk") is None:
-                    model_cls = self.__dict__.get("_model_cls") or kornia.feature.DISK
-                    self._disk = model_cls.from_pretrained('depth').eval().to(self.device)
-
-        return self._disk
-
-    def set_disk(self, disk):
-        self._disk = disk
-
-    disk = property(fget=get_disk, fset=set_disk, doc="kornia DISK model (backend='torch'). Weights are loaded on first use")
-
     def __setstate__(self, state):
-        # Pickles made before the model became lazy store it under "disk"
-        if "disk" in state:
-            state["_disk"] = state.pop("disk")
-        # Pickles made before the ONNX backend existed: keep using a pickled kornia model
-        state.setdefault("backend", "torch" if state.get("_disk") is not None else "onnx")
+        # Pickles made with the removed PyTorch backend
+        for k in ("disk", "_disk", "_model_cls", "backend", "device"):
+            state.pop(k, None)
         self.__dict__.update(state)
 
     def _detect_and_compute(self, image, *args, **kwargs):
@@ -529,97 +484,7 @@ class DiskFD(KorniaFD):
 
         """
 
-        if getattr(self, "backend", "onnx") == "onnx":
-            img = preprocessing.img_to_array(image).astype(np.float32)
-            kp_pos_xy, desc, _ = ort_models.disk_detect(img, n=self.num_features)
-            return kp_pos_xy, desc
-
-        tensor_img = preprocessing.img_to_tensor(image)
-        with torch.inference_mode():
-            res = self.disk(tensor_img.to(self.device).float(), n=self.num_features, pad_if_not_divisible=True)[0]
-            kp_pos_xy = res.keypoints.detach().cpu().numpy()
-            desc = res.descriptors.detach().cpu().numpy()
-
-        return kp_pos_xy, desc
-
-
-class DeDoDeFD(KorniaFD):
-    """
-    DeDoDe feature detector and descriptor, implemented in Kornia.
-
-    Citation
-    --------
-
-    Johan Edstedt, Georg Bökman, Mårten Wadenbäck, and Michael Felsberg.
-    DeDoDe: Detect, Don't Describe — Describe, Don't Detect for Local Feature Matching.
-    In 2024 International Conference on 3D Vision (3DV). 2024.
-
-    """
-
-    def __init__(self, kp_detector=None, kp_descriptor=None, num_features=MAX_FEATURES, quant_image=True, rgb=False, device=None, *args, **kwargs):
-        require_torch("DeDoDeFD")
-        if kp_detector is None:
-            kp_detector = kornia.feature.DeDoDe
-        if kp_descriptor is None:
-            kp_descriptor = kp_detector
-        super().__init__(rgb=rgb, device=device, num_features=num_features, *args, **kwargs)
-        if device is None:
-            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.device = device
-        self.quant_image = quant_image
-        self._model_cls = kp_detector
-        self._dedode = None  # Weights are loaded on first use, see `dedode`
-        self.kp_descriptor_name = kp_detector.__name__
-        self.kp_detector_name = kp_descriptor.__name__
-        self.light_glue_feature_name = "dedodeg"
-        self.num_features = num_features
-
-    def get_dedode(self):
-        if self.__dict__.get("_dedode") is None:
-            with _LAZY_MODEL_LOCK:
-                if self.__dict__.get("_dedode") is None:
-                    model_cls = self.__dict__.get("_model_cls") or kornia.feature.DeDoDe
-                    amp_dtype = torch.float16 if self.device == "cuda" else torch.float
-                    self._dedode = model_cls.from_pretrained(amp_dtype=amp_dtype).eval().to(self.device)
-
-        return self._dedode
-
-    def set_dedode(self, dedode):
-        self._dedode = dedode
-
-    dedode = property(fget=get_dedode, fset=set_dedode, doc="DeDoDe model. Weights are loaded on first use")
-
-    def __setstate__(self, state):
-        # Pickles made before the model became lazy store it under "dedode"
-        if "dedode" in state:
-            state["_dedode"] = state.pop("dedode")
-        self.__dict__.update(state)
-
-    def _detect_and_compute(self, image, *args, **kwargs):
-        """Detect the features in the image
-
-        Parameters
-        ----------
-        image : ndarray
-            Image in which the features will be detected. Can be
-            single channel or RGB
-
-        Returns
-        -------
-        kp : ndarry
-            (N, 2) array positions of keypoints in xy corrdinates for N
-            keypoints
-
-        desc : ndarry
-            (N, M) array containing M features for each of the N keypoints
-
-        """
-
-        tensor_img = preprocessing.img_to_tensor(image)
-        with torch.inference_mode():
-            res = self.dedode(tensor_img.to(self.device).float(), n=self.num_features, pad_if_not_divisible=True)
-            kp_pos_xy = res[0].detach().squeeze(0).numpy()
-            scores = res[1].detach().numpy()
-            desc = res[2].detach().squeeze(0).numpy()
+        img = preprocessing.img_to_array(image).astype(np.float32)
+        kp_pos_xy, desc, _ = ort_models.disk_detect(img, n=self.num_features)
 
         return kp_pos_xy, desc

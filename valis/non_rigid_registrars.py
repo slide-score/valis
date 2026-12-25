@@ -17,11 +17,6 @@ from . import viz
 from . import warp_tools
 from . import preprocessing
 from . import valtils
-from ._optional import LazyModule
-# Optional (pip install "valis-wsi[torch]"), only used by RAFTWarper
-torch = LazyModule("torch", "RAFTWarper")
-tv_optical_flow = LazyModule("torchvision.models.optical_flow", "RAFTWarper")
-tv_transforms = LazyModule("torchvision.transforms", "RAFTWarper")
 
 NR_CLS_KEY = "non_rigid_registrar_cls"
 NR_PROCESSING_KW_KEY = "processer_kwargs"
@@ -1189,111 +1184,6 @@ def _to_uint8_gray(img):
         img = exposure.rescale_intensity(img, out_range=(0, 255)).astype(np.uint8)
 
     return img
-
-
-class RAFTWarper(NonRigidRegistrar):
-    """Use dense optical flow to register images.
-
-    Dense optical flow fields may not be diffeomorphic, and so
-    this class provides options to smooth displacement fields.
-    """
-    def __init__(self, weights=None, transform_method="pad", device=None, rgb=True, quant_img=True, *args, **kwargs):
-        """
-        Parameters
-        ----------
-        weights : str
-            Weights to use. See `torchvision.models.optical_flow.Raft_Large_Weights`
-            for options. Default: `Raft_Large_Weights.DEFAULT`. Requires the optional
-            dependencies torch and torchvision (``pip install "valis-wsi[torch]"``).
-
-        transform_method : str
-            How to transform the image so that it's dimensions are divisible by 8.
-            "pad" will pad the image with 0s, "resize" will resize the image.
-            These transformations are removed from the displacement fields
-
-        """
-
-        super().__init__(rgb=rgb)
-
-        if weights is None:
-            weights = tv_optical_flow.Raft_Large_Weights.DEFAULT
-        if device is None:
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.device = device
-
-        self.quant_img = quant_img
-        self.weights = weights
-        self.transform_method = transform_method
-        self.model = tv_optical_flow.raft_large(weights=self.weights, progress=False).to(self.device)
-        self.model.eval()
-
-    def prep_img_for_raft(self, img, dim_div=8, method="pad"):
-        """
-        3 channels. Dimensions divisible by 8
-        """
-
-        if img.ndim == 2:
-            img3d = np.dstack(3*[img])
-        else:
-            if self.quant_img:
-                print("quantizing image for non-rigid registration")
-                img3d = preprocessing.quantize_image(img)
-            else:
-                img3d = img
-
-        torch_img = tv_transforms.ToTensor()(img3d).unsqueeze(0)
-
-        h, w = torch_img.shape[-2:]
-        h_pad = dim_div - h % dim_div
-        w_pad = dim_div - w % dim_div
-
-        if method == "pad":
-            # Pad image
-            lpad = w_pad // 2
-            rpad = w_pad - lpad
-            tpad = h_pad // 2
-            bpad = h_pad - tpad
-
-            padding = [lpad, tpad, rpad, bpad] # left, top, right and bottom
-            transformed_img = tv_transforms.Pad(padding)(torch_img)
-            img_transform = padding
-
-        else:
-            # Resize image
-            out_h = h + h_pad
-            out_w = w + w_pad
-            transformed_img = tv_transforms.Resize(size=[out_h, out_w], antialias=False)(torch_img)
-            img_transform = np.array([out_w/w, out_h/h]) # Scaling in x, y
-
-        transformed_img_h, transformed_img_w = transformed_img.shape[-2:]
-        assert transformed_img_h % dim_div == 0 & transformed_img_w % dim_div == 0
-
-        return transformed_img, img_transform
-
-    def calc(self, moving_img, fixed_img, *args, **kwargs):
-        transformed_moving_img, moving_transform = self.prep_img_for_raft(moving_img, method=self.transform_method)
-        transformed_fixed_img, fixed_transform = self.prep_img_for_raft(fixed_img, method=self.transform_method)
-
-        transformed_moving_img, transformed_fixed_img = self.weights.transforms()(transformed_moving_img, transformed_fixed_img)
-
-        list_of_flows = self.model(transformed_fixed_img.to(self.device), transformed_moving_img.to(self.device))
-        dxdy = list_of_flows[-1].squeeze(0).detach().numpy()
-
-        if self.transform_method == "pad" and len(moving_transform) == 4:
-            # Remove padding
-            lp, tp, rp, bp = moving_transform
-            cropped_dx = dxdy[0][tp:dxdy.shape[1]-bp, lp:dxdy.shape[2]-rp]
-            cropped_dy = dxdy[1][tp:dxdy.shape[1]-bp, lp:dxdy.shape[2]-rp]
-            backward_flow = np.array([cropped_dx, cropped_dy])
-        elif len(moving_transform) == 2:
-            # Resize dxdy
-            scaled_dxdy = warp_tools.scale_dxdy(dxdy, out_shape_rc=moving_img.shape[0:2])
-            if not isinstance(scaled_dxdy, np.ndarray):
-                scaled_dxdy = warp_tools.vips2numpy(scaled_dxdy)
-
-            backward_flow = np.array([scaled_dxdy[..., 0], scaled_dxdy[..., 1]])
-
-        return backward_flow
 
 
 class SimpleElastixGroupwiseWarper(NonRigidRegistrarGroupwise):

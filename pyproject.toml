@@ -52,13 +52,6 @@ ometiff = [
 viz = [
     "matplotlib<4.0.0,>=3.6.3",
 ]
-# PyTorch models: DeDoDe, RAFT, `backend="torch"` of DiskFD/LightGlueMatcher,
-# and tools/export_onnx.py (which also needs `onnx`)
-torch = [
-    "torch>=2.7.1",
-    "torchvision<1.0.0,>=0.20.1",
-    "kornia<1.0.0,>=0.7.3",
-]
 
 [dependency-groups]
 dev = [

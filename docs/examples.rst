@@ -38,7 +38,6 @@ The next example shows how align each image to a reference image, followed up by
 
 
 .. code-block:: python
-    import torch
     from valis import registration
     slide_src_dir = "/path/to/slides"
     results_dst_dir = "./slide_registration_example"
@@ -122,7 +121,6 @@ High resolution registration
 The default pipeline, which uses low resolution images, can provide high quality results in a short amount of time. However, the results can be sometimes be improved by using higher resolution images, albeit at the cost of much higher computation times. This example shows how to perform registration using higher resolution images for both rigid and non-rigid registration. The :code:`micro_rigid_registrar.MicroRigidRegistrar` is used in the main pipeline to update the rigid registration by finding matches in higher resolution versions of the registered images. Keyword arguments used to initialize :code:`micro_rigid_registrar.MicroRigidRegistrar` can be passed in as the :code:`micro_rigid_registrar_params` argument when initializing the :code:`Valis` object. After the main pipeline is complete, one can also perform the 2nd high-resolution non-rigid registration using :code:`Valis.register_micro`. In this example, we perform the micro-registration using images that are 25% of the full resolution.
 
 .. code-block:: python
-    import torch
     import time
     import os
     import numpy as np
@@ -159,7 +157,6 @@ Following registration, VALIS can merge the slides to create a single composite 
 First, create a VALIS object and use it to register slides located in :code:`slide_src_dir`
 
 .. code-block:: python
-    import torch
     from valis import registration
     slide_src_dir = "/path/to/slides"
     results_dst_dir = "./slide_merging_example"  # Registration results saved here
@@ -204,7 +201,6 @@ Once the registration parameters have been found, VALIS can be used to warp poin
 In this first example, cell segmentation and phenotyping has already been performed on the unregistered images. We can now use the :code:`Valis` object that performed the registration to warp the cell positions to their location in the registered images.
 
 .. code-block:: python
-    import torch
     import os
     import numpy as np
     import pandas as pd
@@ -257,7 +253,6 @@ Here is a comparison of before and after applying registration to cell positions
 In this second example, a region of interest (ROI) was marked in one of the unregistered images, in this case "ihc_2.ome.tiff" . Using the :code:`Slide` object associated with "ihc_2.ome.tiff", we can warp those ROI coordinates to their position in the registered images, and then use those to slice the registered ROI from each slide. Because VALIS uses pyvips to read and warp the slides, this process does not require the whole image to be loaded into memory and warped. As such, this is fast and does not require much memory. It's also worth noting that because the points are being warped to the registered coordinate system, the slide that is the source of the ROI coordinates does not have to be the same slide that was treated as the reference image during registration.
 
 .. code-block:: python
-    import torch
     import os
     import pickle
     import numpy as np
@@ -326,7 +321,6 @@ In this example, VALIS uses the registration parameters to transfer annotations 
 
 
 .. code-block:: python
-    import torch
     import json
     from valis import registration
 
@@ -357,7 +351,6 @@ In addition to registering slide, VALIS can convert slides to ome.tiff, maintain
 
 
 .. code-block:: python
-    import torch
     from valis import slide_io
     slide_src_f = "path/to/slide
     converted_slide_f = "converted.ome.tiff"
@@ -375,7 +368,6 @@ VALIS also provides functions to read images/slides using libvips, Bio-Formats, 
 
 
 .. code-block:: python
-    import torch
     from valis import slide_io
     slide_src_f = "path/to/slide.svs
     series = 0
@@ -419,7 +411,6 @@ VALIS provides the functions to apply transformations to slides and then save th
 One may also need to provide the shape of the image (row, col) used to find the rigid transformation (if applicable), which is the `transformation_src_shape_rc` argument. In this case, it is the shape of the processed image that was used during feature detection. Similarly, `transformation_dst_shape_rc` is the shape of the registered image, in this case the shape of the processed image after being warped. Finally, `aligned_slide_shape_rc` is the shape of the warped slide. Please see :code:`slide_io.warp_and_save_slide` for more information and options, like defining background color, crop area, etc..
 
 .. code-block:: python
-    import torch
     from valis import slide_io
 
     # Read and warp the slide #
@@ -449,7 +440,6 @@ The defaults used by VALIS work well, but one may wish to try some other values/
     This example assumes that `SimpleElastix <https://simpleelastix.readthedocs.io/GettingStarted.html>`__ has been installed.
 
 .. code-block:: python
-    import torch
     from valis import registration, feature_detectors, non_rigid_registrars, affine_optimizer
     slide_src_dir = "path/to/slides"
     results_dst_dir = "./slide_registration_example_non_defaults"

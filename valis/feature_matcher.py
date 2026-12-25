@@ -10,11 +10,6 @@ import traceback
 import threading
 
 from . import warp_tools, valtils, feature_detectors, ort_models
-from ._optional import LazyModule, require_torch
-
-# Optional (pip install "valis-wsi[torch]"); only imported when a torch model is used
-torch = LazyModule("torch", "This matcher")
-kornia = LazyModule("kornia", "This matcher")
 
 AMBIGUOUS_METRICS = set(metrics.pairwise._VALID_METRICS).intersection(
     metrics.pairwise.PAIRWISE_KERNEL_FUNCTIONS.keys())
@@ -53,88 +48,13 @@ DEFAULT_RANSAC = 7
 """int: Default RANSAC threshold"""
 
 ONNX_LIGHTGLUE_FEATURES = ("disk",)
-"""Features for which `LightGlueMatcher` has ONNX models (see `valis.ort_models`)"""
+"""Features for which `LightGlueMatcher` has models (see `valis.ort_models`)"""
 
 DEFAULT_FD = feature_detectors.VggFD
 ROTATION_ESTIMATOR_FD = feature_detectors.VggFD
 
 _LAZY_MODEL_LOCK = threading.RLock()
-"""Guards lazy construction of torch models shared between threads"""
-
-
-_SDPA_CROSS_BLOCK = []
-
-
-def _sdpa_cross_block_cls():
-    """Create (once) `_SDPACrossBlock`, a subclass of kornia's LightGlue `CrossBlock`.
-    Defined lazily so that importing this module does not import kornia."""
-    if _SDPA_CROSS_BLOCK:
-        return _SDPA_CROSS_BLOCK[0]
-
-    _KorniaCrossBlock = kornia.feature.lightglue.CrossBlock
-
-    class _SDPACrossBlock(_KorniaCrossBlock):
-        """kornia LightGlue `CrossBlock` whose forward pass uses
-        `torch.nn.functional.scaled_dot_product_attention` on CPU.
-
-        On CPU, kornia computes bidirectional cross-attention with `einsum` and
-        materializes the full (heads, N, M) similarity matrix plus two softmaxed
-        copies of it. This computes exactly the same quantities
-        (softmax(q0 k1^T / sqrt(d)) v1 and softmax(q1 k0^T / sqrt(d)) v0) with a
-        fused, memory-efficient kernel. Matches are the same; only floating-point
-        rounding may differ. Uses kornia's implementation when a mask is given or
-        when not on CPU (on CUDA kornia already uses flash attention).
-        Existing `CrossBlock` instances are converted by `_use_sdpa_cross_attention`.
-        """
-
-        def forward(self, x0, x1, mask=None):
-            if mask is not None or x0.device.type != "cpu":
-                return super().forward(x0, x1, mask)
-
-            qk0, qk1 = self.map_(self.to_qk, x0, x1)
-            v0, v1 = self.map_(self.to_v, x0, x1)
-            qk0, qk1, v0, v1 = (t.unflatten(-1, (self.heads, -1)).transpose(1, 2) for t in (qk0, qk1, v0, v1))
-            m0 = torch.nn.functional.scaled_dot_product_attention(qk0, qk1, v1)
-            m1 = torch.nn.functional.scaled_dot_product_attention(qk1, qk0, v0)
-            m0, m1 = self.map_(lambda t: t.transpose(1, 2).flatten(start_dim=-2), m0, m1)
-            m0, m1 = self.map_(self.to_out, m0, m1)
-            x0 = x0 + self.ffn(torch.cat([x0, m0], -1))
-            x1 = x1 + self.ffn(torch.cat([x1, m1], -1))
-
-            return x0, x1
-
-    # Pickle finds the class as feature_matcher._SDPACrossBlock (see `__getattr__`)
-    _SDPACrossBlock.__qualname__ = "_SDPACrossBlock"
-    _SDPACrossBlock.__module__ = __name__
-    with _LAZY_MODEL_LOCK:
-        if not _SDPA_CROSS_BLOCK:
-            _SDPA_CROSS_BLOCK.append(_SDPACrossBlock)
-
-    return _SDPA_CROSS_BLOCK[0]
-
-
-def __getattr__(name):
-    if name == "_SDPACrossBlock":
-        return _sdpa_cross_block_cls()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def _use_sdpa_cross_attention(lg_matcher):
-    """Make the cross-attention blocks of a kornia LightGlue(Matcher) instance use
-    `_SDPACrossBlock.forward`. Only affects this instance, and stays picklable.
-    Returns the number of converted blocks.
-    """
-    if not hasattr(torch.nn.functional, "scaled_dot_product_attention"):
-        return 0
-
-    sdpa_cls = _sdpa_cross_block_cls()
-    n_patched = 0
-    for m in lg_matcher.modules():
-        if type(m) is kornia.feature.lightglue.CrossBlock:
-            m.__class__ = sdpa_cls
-            n_patched += 1
-
-    return n_patched
+"""Guards lazy construction of the ONNX LightGlue model shared between threads"""
 
 
 def convert_distance_to_similarity(d, n_features=64):
@@ -1088,13 +1008,10 @@ class Matcher(object):
 
 class LightGlueMatcher(Matcher):
     """
-    LightGlue feautre matcher, from Kornia
-    Intended for to be paired with features detected using one of Kornia's feature detectors (e.g. DISK, DeDoDe, etc...)
+    LightGlue feature matcher, for features detected with `feature_detectors.DiskFD`.
 
-    With DISK features (`feature_detectors.DiskFD`) it runs by default on onnxruntime
-    (kornia's weights exported to ONNX, see `valis.ort_models`), giving the same matches
-    without PyTorch. Other features, or `backend="torch"`, use kornia
-    (``pip install "valis-wsi[torch]"``).
+    Runs kornia's pretrained LightGlue ('disk' weights), exported to ONNX, on
+    onnxruntime (see `valis.ort_models`).
 
     Citation
     ---------
@@ -1105,40 +1022,18 @@ class LightGlueMatcher(Matcher):
     """
     def __init__(self, feature_detector=None,
                  match_filter_method=DEFAULT_MATCH_FILTER, ransac_thresh=DEFAULT_RANSAC,
-                 device=None, fast_cpu_attention=True, backend=None, *args, **kwargs):
+                 *args, **kwargs):
         """
-        Parameters
-        ----------
-        device : str, optional
-            torch device, only used by the torch backend. Default: cuda if available.
-            The ONNX backend selects providers with the VALIS_ORT_PROVIDERS environment variable.
-
-        backend : str, optional
-            "onnx" or "torch". Default: "onnx" if there is an ONNX export of LightGlue for the
-            features (currently DISK), otherwise "torch".
-
-        fast_cpu_attention : bool
-            If True, LightGlue's cross-attention is computed with
-            `torch.nn.functional.scaled_dot_product_attention` when running on CPU,
-            which is mathematically identical to kornia's einsum implementation but
-            much faster and uses far less memory. Set to False to use kornia's
-            implementation unchanged.
-
         Notes
         -----
-        The LightGlue weights are loaded lazily, the first time `lg_matcher` is used.
+        The LightGlue model is loaded lazily, the first time `lg_matcher` is used.
+        onnxruntime providers are selected with the VALIS_ORT_PROVIDERS environment variable.
         """
 
-        if backend not in (None, "onnx", "torch"):
-            raise ValueError(f"backend must be 'onnx' or 'torch', not {backend!r}")
-
-        self.backend = backend
-        self.device = device
         self.match_filter_method = match_filter_method
         self.ransac_thresh = ransac_thresh
         self.metric_type = "distance"
         self.rotation_invariant = False
-        self.fast_cpu_attention = fast_cpu_attention
 
         self._feature_detector = None
         self.feature_name = None
@@ -1147,34 +1042,15 @@ class LightGlueMatcher(Matcher):
         if feature_detector is not None:
             self.feature_detector = feature_detector
 
-    def _use_onnx(self):
-        backend = self.__dict__.get("backend")
-        if backend is None:
-            # Pickles made before the ONNX backend existed may hold a kornia matcher
-            lg = self.__dict__.get("_lg_matcher")
-            if lg is not None and not isinstance(lg, ort_models.LightGlueOrt):
-                return False
-            fd = self.__dict__.get("_feature_detector")
-            feature_name = getattr(fd, "light_glue_feature_name", None)
-            return feature_name in ONNX_LIGHTGLUE_FEATURES and getattr(fd, "backend", "onnx") == "onnx"
-
-        return backend == "onnx"
-
-    def _torch_device(self):
-        if self.__dict__.get("device") is None:
-            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        return self.device
-
     def get_lg_matcher(self):
         if self.__dict__.get("_lg_matcher") is None and self.__dict__.get("_feature_detector") is not None:
             with _LAZY_MODEL_LOCK:
-                if self.__dict__.get("_lg_matcher") is None and self._use_onnx():
-                    self._lg_matcher = ort_models.LightGlueOrt(self._feature_detector.light_glue_feature_name)
-                elif self.__dict__.get("_lg_matcher") is None:
-                    lg_matcher = kornia.feature.LightGlueMatcher(self._feature_detector.light_glue_feature_name).eval().to(self._torch_device())
-                    if getattr(self, "fast_cpu_attention", True):
-                        _use_sdpa_cross_attention(lg_matcher)
-                    self._lg_matcher = lg_matcher
+                if self.__dict__.get("_lg_matcher") is None:
+                    feature_name = self._feature_detector.light_glue_feature_name
+                    if feature_name not in ONNX_LIGHTGLUE_FEATURES:
+                        raise ValueError(f"No LightGlue model for {feature_name!r} features. "
+                                         f"Supported: {ONNX_LIGHTGLUE_FEATURES}")
+                    self._lg_matcher = ort_models.LightGlueOrt(feature_name)
 
         return self.__dict__.get("_lg_matcher")
 
@@ -1183,32 +1059,20 @@ class LightGlueMatcher(Matcher):
 
     lg_matcher = property(fget=get_lg_matcher,
                           fset=set_lg_matcher,
-                          doc="`ort_models.LightGlueOrt` (ONNX backend) or kornia LightGlueMatcher (torch backend). "
-                              "Created on first use, with weights for the current feature detector")
+                          doc="`ort_models.LightGlueOrt`, created on first use with the weights for the "
+                              "current feature detector")
 
     def _match_features(self, kp1_xy, desc1, hw1, kp2_xy, desc2, hw2):
         """Run LightGlue. Returns numpy arrays of match confidences (K, 1) (stored as
         "distances", as before) and the (K, 2) indices of the matched features."""
-        lg_matcher = self.lg_matcher
-        if isinstance(lg_matcher, ort_models.LightGlueOrt):
-            return lg_matcher.match(kp1_xy, desc1, hw1, kp2_xy, desc2, hw2)
-
-        device = self._torch_device()
-        t_kp1 = torch.from_numpy(kp1_xy).to(device)
-        t_desc1 = torch.from_numpy(desc1).to(device)
-        t_kp2 = torch.from_numpy(kp2_xy).to(device)
-        t_desc2 = torch.from_numpy(desc2).to(device)
-        with torch.inference_mode():
-            lafs1 = kornia.feature.laf_from_center_scale_ori(t_kp1[None], torch.ones(1, len(t_kp1), 1, 1, device=device))
-            lafs2 = kornia.feature.laf_from_center_scale_ori(t_kp2[None], torch.ones(1, len(t_kp2), 1, 1, device=device))
-            match_distances, idxs = lg_matcher(t_desc1, t_desc2, lafs1, lafs2, hw1=hw1, hw2=hw2)
-
-        return match_distances.detach().cpu().numpy(), idxs.detach().cpu().numpy()
+        return self.lg_matcher.match(kp1_xy, desc1, hw1, kp2_xy, desc2, hw2)
 
     def __setstate__(self, state):
-        # Pickles made before `lg_matcher` became lazy store it under "lg_matcher"
-        if "lg_matcher" in state:
-            state["_lg_matcher"] = state.pop("lg_matcher")
+        # Pickles made with the removed PyTorch backend
+        for k in ("lg_matcher", "backend", "device", "fast_cpu_attention"):
+            state.pop(k, None)
+        if not isinstance(state.get("_lg_matcher"), ort_models.LightGlueOrt):
+            state["_lg_matcher"] = None
         self.__dict__.update(state)
 
     def get_fd(self):

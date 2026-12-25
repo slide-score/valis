@@ -6,8 +6,6 @@ WORKDIR ${WKDIR}
 ARG UV_VERSION=0.6.5
 ARG VIPS_VERSION=8.16.0
 ARG BF_VERSION=7.0.0
-ARG PYTORCH_VERSION=2.4.0
-ARG TORCHVISION_VERSION=0.20.1
 ARG OPENCV_VERSION=4.9.0.80
 
 ENV PYTHONUNBUFFERED=1
@@ -99,11 +97,6 @@ ENV PATH="${WKDIR}/.venv/bin:$PATH"
 
 # Install bioformats.jar in valis
 RUN wget https://downloads.openmicroscopy.org/bio-formats/${BF_VERSION}/artifacts/bioformats_package.jar -P valis
-
-# Download pytorch model weights (the image includes the optional torch models)
-RUN uv pip install ".[torch]" onnx
-COPY ./docker/docker_download_weights.py docker_download_weights.py
-RUN python3 docker_download_weights.py
 
 # The ONNX DISK and LightGlue models ship in valis/models
 

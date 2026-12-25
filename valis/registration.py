@@ -132,7 +132,7 @@ def _limit_inner_threads(n_workers):
     """Limit OpenCV's thread pool while `n_workers` threads run concurrently,
     to reduce oversubscription. OpenCV results do not depend on the thread count.
 
-    BLAS/OpenMP/torch thread counts are deliberately left unchanged: some results
+    BLAS/OpenMP thread counts are deliberately left unchanged: some results
     (e.g. sklearn's KMeans used in `preprocessing.find_dominant_colors`) depend on
     the number of OpenMP threads, so changing it would change the registration.
     """

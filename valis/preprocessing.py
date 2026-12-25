@@ -25,7 +25,6 @@ from shapely import ops
 from . import slide_io
 from . import warp_tools
 from . import valtils
-from ._optional import require_torch
 
 # Colour conversions, see valis.color_conv
 colour_convert = valtils.colour_convert
@@ -2638,7 +2637,7 @@ def norm_img_stats(img, target_stats, mask=None):
 def img_to_array(img, return_rgb=True):
     """
     Convert an image to a float (B, C, H, W) numpy array, the input format of
-    DISK and other kornia models
+    the DISK model
 
     Parameters
     ----------
@@ -2675,29 +2674,5 @@ def img_to_array(img, return_rgb=True):
 
     # Add batch dimension
     return np.ascontiguousarray(float_img[None])
-
-
-def img_to_tensor(img, return_rgb=True):
-    """
-    Convert numpy array to pytorch.Tensor. Requires PyTorch (``valis-wsi[torch]``).
-
-    Parameters
-    ----------
-    img: np.ndarray
-        Image to be converted. Expected to have shape (H, W, C) for RGB
-        or (H, W) for single channel
-
-    return_rgb: bool
-        Whether or not to convert greyscale image to RGB
-
-    Returns
-    --------
-    t_img: torch.Tensor
-        Pytorch tensor of image, with shape (B, C, H, W)
-
-    """
-    torch = require_torch("img_to_tensor")
-    return torch.from_numpy(img_to_array(img, return_rgb=return_rgb))
-
 
 

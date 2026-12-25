@@ -47,7 +47,6 @@ are, then one can warp and save all of the slides.
 """
 
 
-import torch
 import time
 import os
 from valis import registration

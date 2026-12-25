@@ -3,7 +3,6 @@
 
 import numpy as np
 import os
-import sys
 import pickle
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
@@ -62,11 +61,11 @@ def _thread_map(fxn, items, n_workers):
         return list(pool.map(fxn, items))
 
 
-class _torch_thread_budget(object):
-    """Context manager that splits the intra-op threads of torch and onnxruntime between
-    `n_jobs` concurrent jobs, so that running several models in parallel threads does not
+class _model_thread_budget(object):
+    """Context manager that splits the intra-op threads of onnxruntime between `n_jobs`
+    concurrent jobs, so that running several models in parallel threads does not
     oversubscribe the CPU. Yields the number of worker threads to use. Restores the previous
-    setting on exit. torch is only touched if it has already been imported.
+    setting on exit.
     """
 
     def __init__(self, n_jobs):
@@ -76,12 +75,6 @@ class _torch_thread_budget(object):
         n_cpu = max(1, valtils.get_ncpus_available())
         n_workers = self.n_jobs if RIGID_N_WORKERS is None else max(1, RIGID_N_WORKERS)
         n_workers = max(1, min(n_workers, self.n_jobs, n_cpu))
-        self._torch = sys.modules.get("torch")
-        if self._torch is not None:
-            self.prev_threads = self._torch.get_num_threads()
-            if n_workers > 1:
-                self._torch.set_num_threads(max(1, self.prev_threads // n_workers))
-
         self._ort_budget = ort_models.thread_budget(n_workers)
         self._ort_budget.__enter__()
 
@@ -89,8 +82,6 @@ class _torch_thread_budget(object):
 
     def __exit__(self, *args):
         self._ort_budget.__exit__(*args)
-        if self._torch is not None:
-            self._torch.set_num_threads(self.prev_threads)
         return False
 
 
@@ -944,7 +935,7 @@ class SerialRigidRegistrar(object):
         # Step 3: match each (fixed, moving) pair, in parallel.
         # Each image's features are computed exactly once and reused for both of its pairs.
         det_order = [ref_idx] + [m for m, _ in self.iter_order]
-        with _torch_thread_budget(len(det_order)) as n_workers:
+        with _model_thread_budget(len(det_order)) as n_workers:
             det_res = _thread_map(lambda i: fd.detect_and_compute(rot_imgs[i]), det_order, n_workers)
         rot_feats = dict(zip(det_order, det_res))
 
@@ -956,7 +947,7 @@ class SerialRigidRegistrar(object):
                                             desc1=prev_desc, kp1_xy=prev_kp,
                                             desc2=rot_desc, kp2_xy=rot_kp)
 
-        with _torch_thread_budget(len(self.iter_order)) as n_workers:
+        with _model_thread_budget(len(self.iter_order)) as n_workers:
             match_res = _thread_map(_match_pair, list(self.iter_order), n_workers)
 
         # Fallback: matching the rotated images relies on the initial matches. When
@@ -967,7 +958,7 @@ class SerialRigidRegistrar(object):
         weak = [pair for pair, res in zip(self.iter_order, match_res) if res[1].n_matches < min_n]
         if weak:
             og_order = sorted({i for pair in weak for i in pair})
-            with _torch_thread_budget(len(og_order)) as n_workers:
+            with _model_thread_budget(len(og_order)) as n_workers:
                 og_res = _thread_map(lambda i: fd.detect_and_compute(og_imgs[i]), og_order, n_workers)
             og_feats = dict(zip(og_order, og_res))
 
@@ -979,7 +970,7 @@ class SerialRigidRegistrar(object):
                                                 desc1=prev_desc, kp1_xy=prev_kp,
                                                 desc2=desc, kp2_xy=kp)
 
-            with _torch_thread_budget(len(weak)) as n_workers:
+            with _model_thread_budget(len(weak)) as n_workers:
                 fb_res = _thread_map(_match_og_pair, weak, n_workers)
             res_by_pair = dict(zip(self.iter_order, match_res))
             for pair, fb in zip(weak, fb_res):

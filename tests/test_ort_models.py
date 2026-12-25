@@ -1,12 +1,10 @@
 """Tests of the numpy parts of valis.ort_models (no ONNX models needed)"""
-import importlib.util
 import os
 
 import numpy as np
 import pytest
 
 from valis import ort_models
-from valis._optional import LazyModule
 
 
 def _nms_reference(heatmap, window_size=5, cutoff=0.0):
@@ -36,18 +34,6 @@ def test_nms_matches_maxpool_semantics(seed):
     assert np.array_equal(ort_models._nms(heat), _nms_reference(heat))
 
 
-@pytest.mark.skipif(importlib.util.find_spec("kornia") is None, reason="kornia not installed")
-def test_nms_matches_kornia():
-    import torch
-    from kornia.feature.disk.detector import nms
-
-    rng = np.random.default_rng(2)
-    heat = rng.normal(size=(40, 37)).astype(np.float32)
-    heat[10:20, 10:20] = 1.0
-    expected = nms(torch.from_numpy(heat)[None], window_size=5, cutoff=0.0)[0].numpy()
-    assert np.array_equal(ort_models._nms(heat), expected)
-
-
 def test_laf_from_center_scale_ori():
     xy = np.array([[[10.0, 20.0], [3.0, 4.0]]], dtype=np.float32)
     laf = ort_models.laf_from_center_scale_ori(xy)
@@ -62,15 +48,8 @@ def test_laf_from_center_scale_ori():
 
 def test_missing_model_error(tmp_path, monkeypatch):
     monkeypatch.setenv(ort_models.MODEL_DIR_ENV, str(tmp_path))
-    with pytest.raises(ort_models.ModelNotFoundError, match="export_onnx.py"):
+    with pytest.raises(ort_models.ModelNotFoundError, match="valis/models"):
         ort_models.model_path(ort_models.DISK_MODEL)
-
-
-def test_lazy_module_error_mentions_extra():
-    mod = LazyModule("torch_does_not_exist_xyz", "SomeFeature")
-    # Not one of the torch extra modules: plain ImportError
-    with pytest.raises(ImportError):
-        mod.anything
 
 
 def test_default_pipeline_does_not_import_torch():
