@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import re
 from skimage import color as skcolor, draw, exposure, filters, morphology
-import colour
+from valis import color_conv
 import cv2
 
 from valis import registration, valtils, warp_tools, viz, preprocessing
@@ -102,7 +102,7 @@ class AcrobatProcessor(ColorfulStandardizer):
 
         # Detect black borders commonly found in this dataset
         cam_d, cam = preprocessing.calc_background_color_dist(self.image)
-        cam_black = colour.convert(np.repeat(0, 3), 'sRGB', 'CAM16UCS')
+        cam_black = color_conv.convert(np.repeat(0, 3), 'sRGB', 'CAM16UCS')
         black_dist = np.sqrt(np.sum((cam - cam_black)**2, axis=2))
         dark_regions = 255*(black_dist < blk_thresh).astype(np.uint8)
         dark_contours, _ = cv2.findContours(dark_regions, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -121,11 +121,11 @@ class AcrobatProcessor(ColorfulStandardizer):
 
 
         eps = np.finfo("float").eps
-        with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+        with color_conv.suppress_warnings():
             if 1 < self.image.max() <= 255 and np.issubdtype(self.image.dtype, np.integer):
-                cam = colour.convert(self.image/255 + eps, 'sRGB', 'CAM16UCS')
+                cam = color_conv.convert(self.image/255 + eps, 'sRGB', 'CAM16UCS')
             else:
-                cam = colour.convert(self.image + eps, 'sRGB', 'CAM16UCS')
+                cam = color_conv.convert(self.image + eps, 'sRGB', 'CAM16UCS')
 
         # Subtract background
         brightest_thresh = np.quantile(cam[..., 0][edge_artifact_mask==0], 0.9)

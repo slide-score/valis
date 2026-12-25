@@ -1,7 +1,7 @@
 """Various functions used to visualize registration results
 
 """
-import colour
+from . import color_conv
 from skimage import draw, color, exposure, transform
 from scipy.cluster.hierarchy import dendrogram
 from scipy.spatial import distance
@@ -276,7 +276,7 @@ def jzazbz_cmap(luminosity=0.012, colorfulness=0.02, max_h=260):
     j = np.repeat(luminosity, len(h))
 
     jzazbz = np.dstack([j, a, b])
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb = valtils.colour_convert(jzazbz, 'JzAzBz', 'sRGB')
 
     rgb = np.clip(rgb, 0, 1)[0]
@@ -307,7 +307,7 @@ def cam16ucs_cmap(luminosity=0.8, colorfulness=0.5, max_h=300):
 
     eps = np.finfo("float").eps
     cam = np.dstack([j, a+eps, b+eps])
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb = valtils.colour_convert(cam, 'CAM16UCS', 'sRGB')
 
     rgb = np.clip(rgb, 0, 1)[0]
@@ -464,7 +464,7 @@ def get_n_colors(rgb, n):
 
         return all_colors
 
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         if 1 < rgb.max() <= 255 and np.issubdtype(rgb.dtype, np.integer):
             cam = valtils.colour_convert(rgb/255, 'sRGB', 'CAM16UCS')
         else:
@@ -714,7 +714,7 @@ def color_multichannel(multichannel_img, marker_colors, rescale_channels=False, 
     cspace : str
         Colorspace in which `marker_colors` will be blended.
         JzAzBz, Hunter Lab, and sRGB all work well. But, see
-        colour.COLOURSPACE_MODELS for other possible colorspaces
+        color_conv.SUPPORTED_SPACES for other possible colorspaces
 
     Returns
     -------
@@ -736,14 +736,14 @@ def color_multichannel(multichannel_img, marker_colors, rescale_channels=False, 
         srgb_01 = marker_colors
     eps = np.finfo("float").eps
     if not is_srgb:
-        with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+        with color_conv.suppress_warnings():
             cspace_colors = valtils.colour_convert(srgb_01 + eps, 'sRGB', cspace)
     else:
         cspace_colors = srgb_01
 
     blended_img = blend_colors(multichannel_img, cspace_colors, normalize_by)
     if not is_srgb:
-        with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+        with color_conv.suppress_warnings():
             srgb_blended = valtils.colour_convert(blended_img + eps, cspace, 'sRGB') - 2*eps
     else:
         srgb_blended = blended_img
@@ -790,7 +790,7 @@ def color_dxdy(dx, dy, c_range=DXDY_CRANGE, l_range=DXDY_LRANGE, cspace=DXDY_CSP
     dy = dy.reshape(-1)
     if np.all(dx==0) and np.all(dy==0):
         # No displacements. Return grey image
-        with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+        with color_conv.suppress_warnings():
             bg_rgb = valtils.colour_convert(np.dstack([l_range[0], 0, 0]), cspace, 'sRGB')*255
 
         displacement_rgb = np.full((*initial_shape, 3), bg_rgb).astype(np.uint8)
@@ -803,7 +803,7 @@ def color_dxdy(dx, dy, c_range=DXDY_CRANGE, l_range=DXDY_LRANGE, cspace=DXDY_CSP
     A, B = C * np.cos(H), C * np.sin(H)
     J = exposure.rescale_intensity(magnitude, in_range=(0, magnitude.max()), out_range=tuple(l_range))
 
-    with colour.utilities.suppress_warnings(colour_usage_warnings=True):
+    with color_conv.suppress_warnings():
         rgb = valtils.colour_convert(np.dstack([J, A+eps, B+eps]), cspace, 'sRGB')
 
     displacement_rgb = (255*np.clip(rgb, 0, 1)).astype(np.uint8).reshape((*initial_shape, 3))
@@ -915,7 +915,7 @@ def draw_displacement_vector_field(img, dxdy, spacing=25, brightness=0.7, cspace
     mag = np.sqrt((sampled_dx**2 + sampled_dy**2 + eps))
     mag = exposure.rescale_intensity(mag, out_range=(0, 1))
 
-    ab = colour.algebra.polar_to_cartesian(np.dstack([mag, angles]))
+    ab = color_conv.polar_to_cartesian(np.dstack([mag, angles]))
     jab = np.dstack([np.full_like(mag, brightness), ab])
     rgb = (255*np.clip(valtils.colour_convert(jab, cspace, 'sRGB'), 0, 1)).astype(np.uint8).reshape((-1, 3))
 

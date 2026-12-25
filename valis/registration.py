@@ -19,7 +19,6 @@ from time import time
 import tqdm
 import pandas as pd
 import pickle
-import colour
 import pyvips
 from scipy import ndimage
 import shapely
