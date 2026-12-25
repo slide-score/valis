@@ -131,6 +131,26 @@ def fixed_yardstick_error(reg, rigid_registrar):
     return summary, pairs
 
 
+def force_order(names):
+    from valis import serial_rigid
+    R = serial_rigid.SerialRigidRegistrar
+    orig_sort = R.sort
+
+    def sort(self):
+        orig_sort(self)
+        pos = {o.name: i for i, o in enumerate(self.img_obj_list)}
+        assert sorted(pos) == sorted(names), f"--force-order {names} does not match slides {sorted(pos)}"
+        idx = [pos[n] for n in names]
+        self.img_file_list = [self.img_file_list[i] for i in idx]
+        self.img_obj_list = [self.img_obj_list[i] for i in idx]
+        self.distance_mat = self.distance_mat[idx][:, idx]
+        self.similarity_mat = self.similarity_mat[idx][:, idx]
+        for z, img_obj in enumerate(self.img_obj_list):
+            img_obj.stack_idx = z
+
+    R.sort = sort
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--src", default="examples/example_datasets/ihc")
@@ -153,6 +173,10 @@ def main():
                         "e.g. deepflow:0.5 or dis:medium")
     p.add_argument("--reader", default=None, help="force a slide_io reader class, e.g. BioFormatsSlideReader")
     p.add_argument("--no-measure-error", action="store_true", help="skip Valis.measure_error (as production does)")
+    p.add_argument("--force-order", default=None,
+                   help="comma-separated slide names; after the normal sort (which still computes the "
+                        "sorting matches) the stack is put in this order. For separating the effect of "
+                        "the order from that of the sorting matches.")
     args = p.parse_args()
     if args.slidescore_images and not (args.slidescore_host and args.slidescore_key_file):
         p.error("--slidescore-images needs --slidescore-host and --slidescore-key-file "
@@ -166,6 +190,8 @@ def main():
     from valis import registration
     import_s = time.perf_counter() - t_import
     instrument()
+    if args.force_order:
+        force_order(args.force_order.split(","))
 
     extra = json.loads(args.valis_kwargs)
     extra_py = {}
@@ -248,6 +274,9 @@ def main():
         "stages_s": {k: round(v, 2) for k, v in sorted(STAGE_TIMES.items(), key=lambda kv: -kv[1])},
         "metrics": metrics,
         "fixed_pairs": fixed_pairs,
+        "order": [o.name for o in sorted(rigid.img_obj_list, key=lambda o: o.stack_idx)] if rigid else None,
+        "reference": reg.get_ref_slide().name if rigid else None,
+        "force_order": args.force_order,
         "cpu_count": os.cpu_count(),
     }
     with open(os.path.join(args.out, "bench_result.json"), "w") as f:
