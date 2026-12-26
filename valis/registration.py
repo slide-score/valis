@@ -63,12 +63,13 @@ DEFAULT_NORM_METHOD = "img_stats"
 # Default rigid registration parameters #
 DEFAULT_FD = feature_detectors.VggFD
 DEFAULT_TRANSFORM_CLASS = transform.SimilarityTransform
-# Keypoint caps for the default rigid pipeline. Sorting only needs a rough similarity
-# score, so 1000 VGG features (strongest BRISK responses, chosen before describing) is
-# enough; 2048 DISK keypoints keep LightGlue fast without losing accuracy. On 32 bench
-# cases this cut rigid time by 58% with a slightly lower median non-rigid error.
-# Caps of 1024 DISK keypoints or fewer broke some cases.
-DEFAULT_SORTING_NUM_FEATURES = 1000
+# Keypoint caps for the default rigid pipeline: describe only the 2000 strongest BRISK
+# keypoints for sorting, and use 2048 DISK keypoints for matching. On 32 bench cases, scored
+# on a fixed set of matches, this cut rigid time from 7.5 s to 3.4 s. Accuracy was unchanged
+# except on slides that were already misaligned without the caps. Fewer sorting keypoints change
+# the slide order more often, and some orders are much worse (1000 broke one case); 1024 DISK
+# keypoints or fewer broke some cases.
+DEFAULT_SORTING_NUM_FEATURES = 2000
 DEFAULT_DISK_NUM_FEATURES = 2048
 DEFAULT_MATCHER = feature_matcher.LightGlueMatcher(match_filter_method=feature_matcher.DEFAULT_RANSAC_NAME, feature_detector=feature_detectors.DiskFD(num_features=DEFAULT_DISK_NUM_FEATURES))
 DEFAULT_MATCHER_FOR_SORTING = feature_matcher.Matcher(match_filter_method=feature_matcher.DEFAULT_RANSAC_NAME, feature_detector=feature_detectors.VggFD(num_features=DEFAULT_SORTING_NUM_FEATURES))
