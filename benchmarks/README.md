@@ -31,3 +31,4 @@ Environment variables read by valis that are useful when benchmarking:
 - `VALIS_RIGID_N_WORKERS`: number of threads for rigid feature detection/matching (1 = serial).
 - `VALIS_SLIDESCORE_MAX_INFLIGHT`: process-wide cap on concurrent SlideScore tile requests (default 32).
 - `VALIS_INVERSE_FIELD_THREADS`: threads used to invert displacement fields.
+- `VALIS_STAGE_THREADS`: threads for every stage of `Valis.register` except rigid registration (default: a quarter of the CPUs; 0 = all CPUs).

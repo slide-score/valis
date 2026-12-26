@@ -1929,7 +1929,7 @@ def _get_inverse_field_threads():
             return max(1, int(env))
         except ValueError:
             pass
-    return max(1, min(8, multiprocessing.cpu_count()))
+    return max(1, min(8, valtils.get_ncpus_available()))
 
 
 def _sitk_inverse_field(bk_dxdy_hw2, n_inter, row0=0):

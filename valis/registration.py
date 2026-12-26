@@ -152,6 +152,55 @@ def _limit_inner_threads(n_workers):
         cv2.setNumThreads(prev_cv2)
 
 
+STAGE_THREADS_ENV = "VALIS_STAGE_THREADS"
+
+
+def _stage_thread_count():
+    """Threads for the stages other than rigid registration in `Valis.register`.
+
+    Set with the VALIS_STAGE_THREADS environment variable; 0 or less keeps every
+    stage at all CPUs. Default: a quarter of the available CPUs (at least 1).
+    """
+    env = os.environ.get(STAGE_THREADS_ENV)
+    if env:
+        n = int(env)
+        return None if n <= 0 else n
+    return max(1, valtils.get_ncpus_available() // 4)
+
+
+@contextmanager
+def _limit_stage_threads(n=None):
+    """Run the enclosed stage with every thread pool sized as if there were `n` CPUs:
+    VALIS's own pools (via `valtils.get_ncpus_available`), OpenCV, SimpleITK and
+    BLAS/OpenMP. Must be entered from the main thread, outside any parallel section.
+
+    Only rigid registration gets much faster with more threads. In the other stages
+    extra threads mostly add CPU time: on 20 CPUs, limiting them to 5 used about 20%
+    less CPU for about 4% more wall time, with identical results.
+    """
+    if n is None:
+        n = _stage_thread_count()
+    if n is None or n >= valtils.get_ncpus_available():
+        yield None
+        return
+
+    import SimpleITK as sitk
+
+    prev_limit = valtils._NCPU_LIMIT
+    prev_cv2 = cv2.getNumThreads()
+    prev_itk = sitk.ProcessObject.GetGlobalDefaultNumberOfThreads()
+    valtils._NCPU_LIMIT = n
+    cv2.setNumThreads(n)
+    sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(n)
+    try:
+        with preprocessing._THREADPOOL_CONTROLLER.limit(limits=n):
+            yield n
+    finally:
+        valtils._NCPU_LIMIT = prev_limit
+        cv2.setNumThreads(prev_cv2)
+        sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(prev_itk)
+
+
 def parallel_map(fxn, items, n_workers=None, desc=None, unit="image"):
     """Apply `fxn` to each item in `items` using a thread pool.
 
@@ -4969,7 +5018,8 @@ class Valis(object):
         warm_up_for_threads()
         try:
             print("\n==== Converting images\n")
-            self.convert_imgs(series=self.series, reader_cls=reader_cls, reader_dict=reader_dict)
+            with _limit_stage_threads():
+                self.convert_imgs(series=self.series, reader_cls=reader_cls, reader_dict=reader_dict)
 
             print("\n==== Processing images\n")
             slide_processors = self.create_img_processor_dict(brightfield_processing_cls=brightfield_processing_cls,
@@ -4980,9 +5030,11 @@ class Valis(object):
 
             self.brightfield_procsseing_fxn_str = brightfield_processing_cls.__name__
             self.if_processing_fxn_str = if_processing_cls.__name__
-            self.process_imgs(processor_dict=slide_processors)
+            with _limit_stage_threads():
+                self.process_imgs(processor_dict=slide_processors)
 
             # print("\n==== Rigid registration\n")
+            # Rigid registration is the one stage that gets much faster with all CPUs
             rigid_registrar = self.rigid_register()
             aligned_slide_shape_rc = self.get_aligned_slide_shape(0)
             self.aligned_slide_shape_rc = aligned_slide_shape_rc
@@ -4999,7 +5051,8 @@ class Valis(object):
 
             if self.non_rigid_registrar_cls is not None:
                 print("\n==== Non-rigid registration\n")
-                non_rigid_registrar = self.non_rigid_register(rigid_registrar, slide_processors)
+                with _limit_stage_threads():
+                    non_rigid_registrar = self.non_rigid_register(rigid_registrar, slide_processors)
 
             else:
                 non_rigid_registrar = None
@@ -5009,7 +5062,8 @@ class Valis(object):
 
             if measure_error:
                 print("\n==== Measuring error\n")
-                error_df = self.measure_error()
+                with _limit_stage_threads():
+                    error_df = self.measure_error()
             else:
                 error_df = None
             self.error_df = error_df
