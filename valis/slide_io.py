@@ -2982,7 +2982,51 @@ import collections as _ss_collections
 import concurrent.futures as _ss_futures
 import random as _ss_random
 import threading as _ss_threading
-from requests.adapters import HTTPAdapter as _SSHTTPAdapter
+from requests.adapters import HTTPAdapter as _RequestsHTTPAdapter
+
+_SS_SSL_CONTEXT = None
+_SS_SSL_CONTEXT_LOCK = _ss_threading.Lock()
+
+
+def _ss_ssl_context():
+    """One SSL context with the default CA bundle loaded, shared by all SlideScore readers"""
+    global _SS_SSL_CONTEXT
+    if _SS_SSL_CONTEXT is None:
+        with _SS_SSL_CONTEXT_LOCK:
+            if _SS_SSL_CONTEXT is None:
+                from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
+                from urllib3.util.ssl_ import create_urllib3_context
+                ctx = create_urllib3_context()
+                ctx.load_verify_locations(extract_zipped_paths(DEFAULT_CA_BUNDLE_PATH))
+                _SS_SSL_CONTEXT = ctx
+    return _SS_SSL_CONTEXT
+
+
+class _SSHTTPAdapter(_RequestsHTTPAdapter):
+    """HTTPAdapter that verifies TLS with a CA bundle loaded once per process.
+
+    requests (2.32.3+) gives every new connection the path of its CA bundle, and urllib3
+    then parses the whole bundle again for each connection (about 20 ms of CPU each).
+    With dozens of tile connections opening at once, OpenSSL 3 lock contention made
+    this cost about 10 CPU-seconds per registration. Custom `verify` values (a bundle
+    path, or False) and client certificates still go through requests' own handling,
+    as does everything on requests versions without `build_connection_pool_key_attributes`.
+    """
+
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(request, verify, cert)
+        if verify is True and cert is None and host_params.get("scheme") == "https":
+            pool_kwargs["ssl_context"] = _ss_ssl_context()
+        return host_params, pool_kwargs
+
+    def cert_verify(self, conn, url, verify, cert):
+        super().cert_verify(conn, url, verify, cert)
+        shared = _SS_SSL_CONTEXT
+        if shared is not None and getattr(conn, "conn_kw", {}).get("ssl_context") is shared:
+            # The shared context already holds the default bundle
+            conn.ca_certs = None
+            conn.ca_cert_dir = None
+
 
 _SS_DEFAULT_MAX_WORKERS = 16
 _SS_DEFAULT_MAX_RETRIES = 3
