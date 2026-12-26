@@ -277,6 +277,9 @@ def main():
         "order": [o.name for o in sorted(rigid.img_obj_list, key=lambda o: o.stack_idx)] if rigid else None,
         "reference": reg.get_ref_slide().name if rigid else None,
         "force_order": args.force_order,
+        "sort_names": getattr(rigid, "raw_similarity_names", None) if rigid else None,
+        "sort_counts": getattr(rigid, "raw_similarity_mat", None).tolist()
+                       if rigid is not None and getattr(rigid, "raw_similarity_mat", None) is not None else None,
         "cpu_count": os.cpu_count(),
     }
     with open(os.path.join(args.out, "bench_result.json"), "w") as f:

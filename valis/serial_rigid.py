@@ -1200,6 +1200,10 @@ class SerialRigidRegistrar(object):
                 similarity_mat[i, j] = s
                 similarity_mat[j, i] = s
 
+        # Raw values (e.g. match counts) before scaling, and the image order they refer to
+        self.raw_similarity_mat = similarity_mat.copy()
+        self.raw_similarity_names = [o.name for o in self.img_obj_list]
+
         min_s = similarity_mat.min()
         max_s = similarity_mat.max()
         min_d = distance_mat.min()
