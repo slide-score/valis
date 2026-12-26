@@ -91,7 +91,8 @@ RUN sh /uv-installer.sh && rm /uv-installer.sh
 ENV PATH="/root/.local/bin/:$PATH"
 
 # RUN uv sync
-RUN uv pip install ".[bioformats,czi,ometiff]"
+# Editable: the Bio-Formats / CZI readers (valis/bioformats_io.py) are not in the wheel
+RUN uv pip install -e ".[ometiff]" --group bioformats --group czi
 # Set path to use .venv Python
 ENV PATH="${WKDIR}/.venv/bin:$PATH"
 
