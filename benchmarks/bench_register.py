@@ -12,7 +12,8 @@ Usage (from a repo/worktree root):
 
 Writes <out>/bench_result.json with stage timings and registration error
 columns from the summary dataframe, so speedups can be checked for accuracy
-regressions. The output directory is deleted first if it exists.
+regressions. The fixed_* metrics score every slide pair on matches that do not
+depend on the run's settings (see fixed_yardstick_error); compare variants on those. The output directory is deleted first if it exists.
 """
 import argparse
 import cProfile
@@ -71,6 +72,85 @@ def instrument():
             _timed(NR, name)
 
 
+YARDSTICK_MIN_MATCHES = 20
+
+
+def fixed_yardstick_error(reg, rigid_registrar):
+    """Error on one fixed set of matches, the same whatever matchers the run used.
+
+    VALIS's own error columns score each slide against its neighbour in the sorted
+    stack, on the matches the rigid transform was fitted to. Settings that change the
+    matches or the slide order therefore also change the yardstick. Here every pair of
+    slides is matched with uncapped BRISK+VGG and RANSAC on the processed images, which
+    do not depend on the matchers, and each run's final transforms are scored on those
+    points. Pairs with fewer than YARDSTICK_MIN_MATCHES matches are left out.
+    """
+    import itertools
+    import numpy as np
+    from valis import feature_detectors, feature_matcher, warp_tools
+
+    names = list(reg.slide_dict)
+    imgs = {n: rigid_registrar.img_obj_dict[n].image for n in names}
+    det = feature_detectors.VggFD()
+    feats = {n: det.detect_and_compute(imgs[n]) for n in names}
+    matcher = feature_matcher.Matcher(match_filter_method=feature_matcher.DEFAULT_RANSAC_NAME)
+
+    def to_processed(slide, xy):
+        # Same conversion as Valis.extract_rigid_transforms_from_serial_rigid
+        s = np.array(slide.processed_img_shape_rc) / np.array(slide.uncropped_processed_img_shape_rc)
+        return s * (xy + slide.processed_crop_bbox[0:2])
+
+    def median_d(sa, xa, sb, xb, non_rigid):
+        wa = sa.warp_xy(xa, M=sa.M, pt_level=sa.processed_img_shape_rc, non_rigid=non_rigid)
+        wb = sb.warp_xy(xb, M=sb.M, pt_level=sb.processed_img_shape_rc, non_rigid=non_rigid)
+        return float(np.median(warp_tools.calc_d(wa, wb)) * sa.resolution)
+
+    pairs = []
+    for a, b in itertools.combinations(names, 2):
+        sa, sb = reg.slide_dict[a], reg.slide_dict[b]
+        if sa.is_empty or sb.is_empty:
+            continue
+        _, filt, *_ = matcher.match_images(img1=imgs[a], kp1_xy=feats[a][0], desc1=feats[a][1],
+                                           img2=imgs[b], kp2_xy=feats[b][0], desc2=feats[b][1])
+        n = len(filt.matched_kp1_xy)
+        if n < YARDSTICK_MIN_MATCHES:
+            continue
+        xa, xb = to_processed(sa, filt.matched_kp1_xy), to_processed(sb, filt.matched_kp2_xy)
+        has_nr = sa.bk_dxdy is not None or sb.bk_dxdy is not None
+        pairs.append({"pair": f"{a}|{b}", "n": n,
+                      "rigid_D": median_d(sa, xa, sb, xb, False),
+                      "non_rigid_D": median_d(sa, xa, sb, xb, True) if has_nr else None})
+
+    summary = {"fixed_n_pairs": len(pairs)}
+    for col in ("rigid_D", "non_rigid_D"):
+        vals = np.array([p[col] for p in pairs if p[col] is not None])
+        if len(vals):
+            summary[f"fixed_{col}_mean"] = float(vals.mean())
+            summary[f"fixed_{col}_median"] = float(np.median(vals))
+            summary[f"fixed_{col}_max"] = float(vals.max())
+    return summary, pairs
+
+
+def force_order(names):
+    from valis import serial_rigid
+    R = serial_rigid.SerialRigidRegistrar
+    orig_sort = R.sort
+
+    def sort(self):
+        orig_sort(self)
+        pos = {o.name: i for i, o in enumerate(self.img_obj_list)}
+        assert sorted(pos) == sorted(names), f"--force-order {names} does not match slides {sorted(pos)}"
+        idx = [pos[n] for n in names]
+        self.img_file_list = [self.img_file_list[i] for i in idx]
+        self.img_obj_list = [self.img_obj_list[i] for i in idx]
+        self.distance_mat = self.distance_mat[idx][:, idx]
+        self.similarity_mat = self.similarity_mat[idx][:, idx]
+        for z, img_obj in enumerate(self.img_obj_list):
+            img_obj.stack_idx = z
+
+    R.sort = sort
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--src", default="examples/example_datasets/ihc")
@@ -93,6 +173,10 @@ def main():
                         "e.g. deepflow:0.5 or dis:medium")
     p.add_argument("--reader", default=None, help="force a slide_io reader class, e.g. BioFormatsSlideReader")
     p.add_argument("--no-measure-error", action="store_true", help="skip Valis.measure_error (as production does)")
+    p.add_argument("--force-order", default=None,
+                   help="comma-separated slide names; after the normal sort (which still computes the "
+                        "sorting matches) the stack is put in this order. For separating the effect of "
+                        "the order from that of the sorting matches.")
     args = p.parse_args()
     if args.slidescore_images and not (args.slidescore_host and args.slidescore_key_file):
         p.error("--slidescore-images needs --slidescore-host and --slidescore-key-file "
@@ -106,6 +190,8 @@ def main():
     from valis import registration
     import_s = time.perf_counter() - t_import
     instrument()
+    if args.force_order:
+        force_order(args.force_order.split(","))
 
     extra = json.loads(args.valis_kwargs)
     extra_py = {}
@@ -169,6 +255,13 @@ def main():
         if len(s):
             metrics[c] = float(s.median())
 
+    fixed_pairs = []
+    if error_df is not None:
+        t_fixed = time.perf_counter()
+        fixed, fixed_pairs = fixed_yardstick_error(reg, rigid)
+        metrics.update(fixed)
+        STAGE_TIMES["bench.fixed_yardstick (untimed)"] = time.perf_counter() - t_fixed
+
     result = {
         "label": args.label,
         "src": args.slidescore_images and f"slidescore study {args.slidescore_study} images {args.slidescore_images}" or args.src,
@@ -180,6 +273,13 @@ def main():
         "total_s": round(total, 2),
         "stages_s": {k: round(v, 2) for k, v in sorted(STAGE_TIMES.items(), key=lambda kv: -kv[1])},
         "metrics": metrics,
+        "fixed_pairs": fixed_pairs,
+        "order": [o.name for o in sorted(rigid.img_obj_list, key=lambda o: o.stack_idx)] if rigid else None,
+        "reference": reg.get_ref_slide().name if rigid else None,
+        "force_order": args.force_order,
+        "sort_names": getattr(rigid, "raw_similarity_names", None) if rigid else None,
+        "sort_counts": getattr(rigid, "raw_similarity_mat", None).tolist()
+                       if rigid is not None and getattr(rigid, "raw_similarity_mat", None) is not None else None,
         "cpu_count": os.cpu_count(),
     }
     with open(os.path.join(args.out, "bench_result.json"), "w") as f:

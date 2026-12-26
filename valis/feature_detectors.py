@@ -30,6 +30,33 @@ of features exceeds this value, the MAX_FEATURES features with the
 highest response will be returned."""
 
 
+def select_keypoints_spread(xy, response, n_keep, shape_rc, per_cell=4):
+    """Choose n_keep keypoints spread over the image.
+
+    The image is split into a grid with about n_keep / per_cell cells. Keypoints are
+    taken round by round: first the strongest keypoint of every cell, then the second
+    strongest, and so on, strongest first within a round. Cells with few keypoints
+    leave their share to the others. Without this, the strongest responses can cluster
+    in a few high-contrast places (bright blobs, scan stripes, tissue edges).
+
+    Returns the indices of the kept keypoints.
+    """
+    n_cells = max(1, int(np.ceil(n_keep / per_cell)))
+    h, w = shape_rc
+    n_rows = max(1, int(round(np.sqrt(n_cells * h / w))))
+    n_cols = max(1, int(np.ceil(n_cells / n_rows)))
+    row = np.clip((xy[:, 1] * n_rows / h).astype(int), 0, n_rows - 1)
+    col = np.clip((xy[:, 0] * n_cols / w).astype(int), 0, n_cols - 1)
+    cell = row * n_cols + col
+    # rank of each keypoint within its cell, 0 = strongest
+    order = np.lexsort((-response, cell))
+    rank = np.empty(len(xy), dtype=int)
+    starts = np.r_[0, np.flatnonzero(np.diff(cell[order])) + 1]
+    run_start = np.repeat(starts, np.diff(np.r_[starts, len(order)]))
+    rank[order] = np.arange(len(order)) - run_start
+    return np.lexsort((-response, rank))[:n_keep]
+
+
 def filter_features(kp, desc, n_keep=MAX_FEATURES):
     """Get keypoints with highest response
 
@@ -89,7 +116,8 @@ class FeatureDD(object):
 
     """
 
-    def __init__(self, kp_detector=None, kp_descriptor=None, rgb=False, n_levels=1, num_features=None):
+    def __init__(self, kp_detector=None, kp_descriptor=None, rgb=False, n_levels=1, num_features=None,
+                 kp_selection="response"):
         """
         Parameters
         ----------
@@ -109,6 +137,9 @@ class FeatureDD(object):
         # there is a separate detector, so the descriptor isn't computed for keypoints that are
         # dropped anyway. None keeps the previous behaviour (cap at MAX_FEATURES after describing).
         self.num_features = num_features
+        # How num_features keypoints are chosen: "response" keeps the strongest responses,
+        # "grid" spreads them over the image (see select_keypoints_spread).
+        self.kp_selection = kp_selection
 
         if kp_descriptor is not None and kp_detector is not None:
             # User provides both a detector and descriptor #
@@ -171,7 +202,11 @@ class FeatureDD(object):
             n_keep = getattr(self, "num_features", None)
             if n_keep is not None and len(detected_kp) > n_keep:
                 response = np.array([k.response for k in detected_kp])
-                keep_idx = np.argsort(response, kind="stable")[::-1][:n_keep]
+                if getattr(self, "kp_selection", "response") == "grid":
+                    xy = np.array([k.pt for k in detected_kp])
+                    keep_idx = select_keypoints_spread(xy, response, n_keep, image.shape[:2])
+                else:
+                    keep_idx = np.argsort(response, kind="stable")[::-1][:n_keep]
                 detected_kp = tuple(detected_kp[i] for i in np.sort(keep_idx))
             kp, desc = self.kp_descriptor.compute(image, detected_kp)
 
