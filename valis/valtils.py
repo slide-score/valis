@@ -277,6 +277,11 @@ def hex_to_rgb(value):
     return tuple(int(value[i:i + lv // 3], 16) for i in range(0, lv, lv // 3))
 
 
+# Upper bound on get_ncpus_available() while a stage runs with fewer threads
+# (see registration._limit_stage_threads). Set only from the main thread between stages.
+_NCPU_LIMIT = None
+
+
 def get_ncpus_available():
     ncpus = 2  # returning 2 by default as code assumes ncpus > 1 (or that packages gracefully handle scheduling 0 jobs/threads)
 
@@ -284,6 +289,9 @@ def get_ncpus_available():
         ncpus = len(os.sched_getaffinity(0))
     elif hasattr(multiprocessing, "cpu_count"):
         ncpus = multiprocessing.cpu_count()
+
+    if _NCPU_LIMIT is not None:
+        ncpus = min(ncpus, _NCPU_LIMIT)
 
     return int(ncpus)
 
