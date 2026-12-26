@@ -36,15 +36,6 @@ version = "1.2.0"
 description = ""
 
 [project.optional-dependencies]
-# Reading slides with Bio-Formats (needs a JVM). Dev / non-pyvips formats only.
-bioformats = [
-    "jpype1<2.0.0,>=1.4.1",
-    "scyjava<2.0.0,>=1.8.1",
-]
-# Reading CZI files with aicspylibczi (CziJpgxrReader)
-czi = [
-    "aicspylibczi<4.0.0,>=3.1.2",
-]
 # Writing ome.tiff files (warp_and_save_slide(s), save_ome_tiff, ...)
 ometiff = [
     "ome-types<1.0.0,>=0.3.2",
@@ -54,8 +45,25 @@ viz = [
     "matplotlib<4.0.0,>=3.6.3",
 ]
 
+[tool.pdm.build]
+# The Bio-Formats / CZI readers are left out of the wheel and sdist: Bio-Formats and
+# aicspylibczi are GPL. They work only in a source checkout (see the groups below).
+excludes = ["valis/bioformats_io.py"]
+
 [dependency-groups]
+# Reading slides with Bio-Formats (needs a JVM; downloads the GPL ome:formats-gpl jar).
+# Source checkout only: valis/bioformats_io.py is not in the wheel.
+bioformats = [
+    "jpype1<2.0.0,>=1.4.1",
+    "scyjava<2.0.0,>=1.8.1",
+]
+# Reading JPEG-XR CZI files with aicspylibczi (GPL-3.0). Source checkout only.
+czi = [
+    "aicspylibczi<4.0.0,>=3.1.2",
+]
 dev = [
+    {include-group = "bioformats"},
+    {include-group = "czi"},
     "pytest>=8.4.0",
     "sphinx>=7.4.7",
     "sphinx-rtd-theme>=3.0.2",
